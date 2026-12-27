@@ -60,9 +60,11 @@ import { TitleLogo } from './TitleLogo.tsx';
 export type LobbyTab = 'play' | 'team' | 'armory' | 'missions' | 'settings';
 
 const PRACTICE_BOTS = [
-  { id: 'bot-1', name: 'AEGIS-01', weapon: 'pulse' as WeaponId, role: 'Training Bot' },
-  { id: 'bot-2', name: 'SENTINEL-04', weapon: 'ump' as WeaponId, role: 'Training Bot' },
-  { id: 'bot-3', name: 'STRIKER-07', weapon: 'm40' as WeaponId, role: 'Training Bot' },
+  { id: 'bot-1', name: 'AEGIS-01', weapon: 'pulse' as WeaponId, role: 'Offline Bot' },
+  { id: 'bot-2', name: 'NOVA-VR', weapon: 'ump' as WeaponId, role: 'Offline Bot' },
+  { id: 'bot-3', name: 'SENTINEL-04', weapon: 'woodpecker' as WeaponId, role: 'Offline Bot' },
+  { id: 'bot-4', name: 'KESTREL', weapon: 'desert_eagle' as WeaponId, role: 'Offline Bot' },
+  { id: 'bot-5', name: 'STRIKER-07', weapon: 'm40' as WeaponId, role: 'Offline Bot' },
 ];
 
 type LayoutMode = 'mobile-portrait' | 'mobile-landscape' | 'desktop';
@@ -358,7 +360,8 @@ export function LobbyShell({
     { id: 'settings', label: 'SETTINGS', icon: <Sliders className="w-[18px] h-[18px]" /> },
   ];
 
-  const squadSlotCount = effectiveMode === 'practice' && !isInRoom ? 4 : MAX_ROOM_PLAYERS;
+  const squadSlotCount =
+    effectiveMode === 'practice' && !isInRoom ? 1 + PRACTICE_BOTS.length : MAX_ROOM_PLAYERS;
   const squadSlots = Array.from({ length: squadSlotCount }, (_, i) => {
     if (isInRoom && room) {
       const p = room.players[i];
@@ -450,11 +453,11 @@ export function LobbyShell({
           {/* Squad / Team Slots */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] text-zinc-400">
-              <span>{effectiveMode === 'practice' ? 'Practice Squad' : 'Team Slots'}</span>
+              <span>{effectiveMode === 'practice' ? 'Practice Squad · Offline Bots' : 'Team Slots · Online Players'}</span>
               <span className="font-mono-num">
                 {effectiveMode === 'practice'
-                  ? '1 You · 3 Bots'
-                  : `${isInRoom ? onlineCount : 1}/${MAX_ROOM_PLAYERS} Live`}
+                  ? '1 You · 5 Offline Bots'
+                  : `${isInRoom ? onlineCount : 1}/${MAX_ROOM_PLAYERS} Online`}
               </span>
             </div>
             <div className="space-y-1.5">

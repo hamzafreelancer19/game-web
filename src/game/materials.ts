@@ -371,8 +371,8 @@ export function createNameplateTexture(
   hpTrailRatio?: number
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 360;
-  canvas.height = 104;
+  canvas.width = 420;
+  canvas.height = 108;
   drawNameplate(canvas, label, color, hpRatio, tag, hpTrailRatio);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -395,9 +395,9 @@ export function drawNameplate(
   ctx.clearRect(0, 0, w, h);
 
   // Sleek dark translucent tactical plate with crisp hairline border (reads cleanly over bright & dark camera video)
-  ctx.fillStyle = 'rgba(7, 10, 16, 0.86)';
+  ctx.fillStyle = 'rgba(7, 10, 16, 0.88)';
   ctx.beginPath();
-  ctx.roundRect(14, 10, w - 28, h - 20, 5);
+  ctx.roundRect(12, 10, w - 24, h - 20, 5);
   ctx.fill();
   ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
   ctx.lineWidth = 1.5;
@@ -405,37 +405,52 @@ export function drawNameplate(
 
   // Accent vertical notch on left edge matching opponent archetype/outfit
   ctx.fillStyle = color;
-  ctx.fillRect(14, 16, 4, h - 32);
+  ctx.fillRect(12, 16, 4, h - 32);
 
-  // Name label
+  // Role badge (ONLINE PLAYER / OFFLINE BOT) on top right
+  const cleanTag = tag ? tag.slice(0, 14).toUpperCase() : '';
+  let badgeW = 0;
+  if (cleanTag) {
+    const isOnlineBadge = cleanTag.includes('ONLINE');
+    const isBotBadge = cleanTag.includes('BOT');
+    const badgeColor = isOnlineBadge ? '#34d399' : isBotBadge ? '#f59e0b' : color;
+    const badgeBg = isOnlineBadge
+      ? 'rgba(16, 185, 129, 0.16)'
+      : isBotBadge
+        ? 'rgba(245, 158, 11, 0.14)'
+        : 'rgba(255, 255, 255, 0.1)';
+    ctx.font = '700 12px "JetBrains Mono", monospace';
+    badgeW = Math.max(54, Math.ceil(ctx.measureText(cleanTag).width) + 16);
+    const badgeX = w - 22 - badgeW;
+    ctx.fillStyle = badgeBg;
+    ctx.fillRect(badgeX, 22, badgeW, 22);
+    ctx.strokeStyle = badgeColor;
+    ctx.lineWidth = 1.25;
+    ctx.strokeRect(badgeX, 22, badgeW, 22);
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = badgeColor;
+    ctx.fillText(cleanTag, badgeX + badgeW / 2, 33.5);
+  }
+
+  // Name label (clipped before badge so long names never overlap)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(24, 14, w - 48 - (badgeW > 0 ? badgeW + 10 : 0), 34);
+  ctx.clip();
   ctx.font = '700 24px "Barlow Condensed", system-ui, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(248, 250, 252, 0.98)';
-  ctx.fillText(label.slice(0, 14), 28, 36);
-
-  // Archetype role badge (BOT / VR / PLYR) on top right
-  if (tag) {
-    const cleanTag = tag.slice(0, 4).toUpperCase();
-    ctx.font = '700 12px "JetBrains Mono", monospace';
-    const badgeW = Math.max(42, ctx.measureText(cleanTag).width + 14);
-    const badgeX = w - 24 - badgeW;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-    ctx.fillRect(badgeX, 24, badgeW, 22);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.25;
-    ctx.strokeRect(badgeX, 24, badgeW, 22);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = color;
-    ctx.fillText(cleanTag, badgeX + badgeW / 2, 35.5);
-  }
+  ctx.fillText(label.slice(0, 18), 26, 34);
+  ctx.restore();
 
   // Segmented realistic tactical health bar + numeric HP + trailing damage drain bar
   const clamped = Math.max(0, Math.min(1, hpRatio));
   const trail = Math.max(clamped, Math.min(1, hpTrailRatio ?? clamped));
-  const barX = 28;
+  const barX = 26;
   const barY = 58;
-  const barW = w - 98;
+  const barW = w - 96;
   const barH = 12;
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';

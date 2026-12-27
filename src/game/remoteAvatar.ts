@@ -140,72 +140,94 @@ function getSharedFabricMaps(): FabricMaps {
   return cachedFabric;
 }
 
-function lerpAngle(current: number, target: number, alpha: number): number {
-  let diff = (target - current) % (Math.PI * 2);
-  if (diff > Math.PI) diff -= Math.PI * 2;
-  if (diff < -Math.PI) diff += Math.PI * 2;
-  return current + diff * alpha;
+let cachedGroundShadow: THREE.CanvasTexture | null = null;
+
+export function getSharedGroundShadowTexture(): THREE.CanvasTexture {
+  if (cachedGroundShadow) return cachedGroundShadow;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(4, 7, 12, 0.52)');
+  grad.addColorStop(0.52, 'rgba(4, 7, 12, 0.22)');
+  grad.addColorStop(1, 'rgba(4, 7, 12, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedGroundShadow = tex;
+  return tex;
+}
+
+export interface HumanoidVisuals {
+  proceduralRoot: THREE.Group;
+  bodyPivot: THREE.Group;
+  torsoPivot: THREE.Group;
+  headPivot: THREE.Group;
+  leftLeg: { hip: THREE.Group; knee: THREE.Group };
+  rightLeg: { hip: THREE.Group; knee: THREE.Group };
+  leftArm: { shoulder: THREE.Group; elbow: THREE.Group; hand: THREE.Mesh };
+  rightArm: { shoulder: THREE.Group; elbow: THREE.Group; hand: THREE.Mesh };
+  gunPivot: THREE.Group;
+  muzzlePoint: THREE.Object3D;
+  muzzleFlash: THREE.Mesh;
+  muzzleFlashMat: THREE.MeshBasicMaterial;
+  hitRimMat: THREE.MeshBasicMaterial;
+  contactShadow: THREE.Mesh;
+  legScaleY: number;
+  applySkin: (skinId: SkinId) => void;
+  applyWeaponAppearance: (weapon: WeaponId, weaponSkin?: WeaponSkinId) => void;
+  setOpacity: (alpha: number) => void;
+  setHitEmissive: (amount: number) => void;
+  dispose: () => void;
 }
 
 /**
- * Operator avatar representing an actual connected multiplayer player (never a bot).
- *
- * Asset Honesty Notice:
- * No photorealistic `.glb` human character files are bundled in this workspace.
- * By default this renders an upgraded, human-proportioned procedural operator rig
- * (`male_vanguard` / Kai Mercer or `female_specter` / Lyra Vance) with ripstop fabric
- * PBR maps, sculpted face/hair, dark modern tactical jacket & harness, natural hands,
- * smooth network interpolation, and idle / move / aim / hit / eliminate / respawn animations.
- * When studio-rigged GLB models are added in `src/game/avatarLoader.ts`, this module
- * automatically loads and cross-fades their skeletal animations without changing game code.
+ * Shared human-proportioned procedural tactical operative rig (~1.70m female / ~1.78m male)
+ * facing -Z with feet grounded at y = 0. Used by both live multiplayer players (`ONLINE PLAYER`)
+ * and offline practice operatives (`OFFLINE BOT`, rotated 180 deg to face camera under lookAt).
  */
-export function createRemoteAvatar(options: {
-  id: string;
-  name: string;
+export function createHumanoidVisuals(options: {
   avatarId: AvatarId;
-  skin: SkinId;
+  skinId: SkinId;
   weapon: WeaponId;
   weaponSkin?: WeaponSkinId;
-  initialPos: Vec3;
-  initialYaw: number;
-  health: number;
-  maxHealth: number;
-  alive: boolean;
-  connected: boolean;
-}): RemoteAvatarHandle {
-  const { id } = options;
+  hairHex?: number;
+  skinToneHex?: number;
+  hitColorHex?: number;
+}): HumanoidVisuals {
   const avatarId: AvatarId = AVATARS[options.avatarId] ? options.avatarId : 'male_vanguard';
   const isFemale = avatarId === 'female_specter';
-
-  let skinId: SkinId = SKINS[options.skin] ? options.skin : 'cobalt';
-  let currentName = options.name;
-  let currentWeapon: WeaponId = options.weapon;
-  let currentWeaponSkin: WeaponSkinId =
-    options.weaponSkin && WEAPON_SKINS[options.weaponSkin] ? options.weaponSkin : 'black_steel';
-  let currentHealth = options.health;
-  let currentMaxHealth = Math.max(1, options.maxHealth);
-  let currentAlive = options.alive;
-  let currentConnected = options.connected;
-
-  const skin = SKINS[skinId];
-  const initialWSkin = WEAPON_SKINS[currentWeaponSkin];
+  const skin = SKINS[options.skinId] || SKINS.cobalt;
+  const initialWSkin =
+    options.weaponSkin && WEAPON_SKINS[options.weaponSkin]
+      ? WEAPON_SKINS[options.weaponSkin]
+      : WEAPON_SKINS.black_steel;
   const fabric = getSharedFabricMaps();
 
-  const root = new THREE.Group();
-  root.name = `remote_operator_${id}`;
   const proceduralRoot = new THREE.Group();
-  root.add(proceduralRoot);
-
-  // Track owned geometries/materials for leak-free disposal
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
+  const flashMaterials: THREE.MeshStandardMaterial[] = [];
+
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     geos.push(g);
     return g;
   };
   const trackMat = <T extends THREE.Material>(m: T): T => {
     mats.push(m);
+    if (m instanceof THREE.MeshStandardMaterial) {
+      flashMaterials.push(m);
+    }
     return m;
+  };
+  const enableShadows = (rootObj: THREE.Object3D) => {
+    rootObj.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.castShadow = true;
+      }
+    });
   };
 
   // --- Physically Based Operator Apparel Materials (matte, dark modern gaming aesthetic) ---
@@ -254,14 +276,14 @@ export function createRemoteAvatar(options: {
   );
   const skinMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: isFemale ? 0xc89a7e : 0xb8866b,
+      color: options.skinToneHex ?? (isFemale ? 0xc89a7e : 0xb8866b),
       roughness: 0.58,
       metalness: 0.02,
     })
   );
   const hairMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: isFemale ? 0x1c1715 : 0x1a1817,
+      color: options.hairHex ?? (isFemale ? 0x1c1715 : 0x1a1817),
       roughness: 0.66,
       metalness: 0.08,
     })
@@ -294,26 +316,38 @@ export function createRemoteAvatar(options: {
       metalness: 0.65,
     })
   );
-  const muzzleFlashMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xffd39a,
-      transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  const hitRimMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xef4444,
-      transparent: true,
-      opacity: 0,
-      side: THREE.BackSide,
-      depthWrite: false,
-    })
-  );
+  const muzzleFlashMat = new THREE.MeshBasicMaterial({
+    color: 0xffd39a,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  mats.push(muzzleFlashMat);
 
-  // Subtle fade helper for elimination & respawn transitions
+  const hitRimMat = new THREE.MeshBasicMaterial({
+    color: options.hitColorHex ?? 0xef4444,
+    transparent: true,
+    opacity: 0,
+    side: THREE.BackSide,
+    depthWrite: false,
+  });
+  mats.push(hitRimMat);
+
+  // Soft boot contact shadow disc on ground plane (anchors virtual boots over camera floor)
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: getSharedGroundShadowTexture(),
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+  });
+  mats.push(contactShadowMat);
+  const contactShadow = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.92, 0.92)), contactShadowMat);
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = 0.014;
+  contactShadow.renderOrder = 1;
+  proceduralRoot.add(contactShadow);
+
   const fadeMats = [
     jacketMat,
     darkBaseMat,
@@ -327,7 +361,7 @@ export function createRemoteAvatar(options: {
     gunMetalMat,
     gunAccentMat,
   ];
-  const setAvatarOpacity = (alpha: number) => {
+  const setOpacity = (alpha: number) => {
     const a = Math.max(0, Math.min(1, alpha));
     const useTrans = a < 0.99;
     for (const m of fadeMats) {
@@ -337,9 +371,10 @@ export function createRemoteAvatar(options: {
       }
       m.opacity = a;
     }
+    contactShadowMat.opacity = 0.56 * a;
   };
 
-  // --- Human-Scale Proportions (feet at y = 0, facing -Z to align with FPS yaw = 0) ---
+  // --- Human-Scale Proportions (feet at y = 0, facing -Z) ---
   const shoulderW = isFemale ? 0.185 : 0.215;
   const hipW = isFemale ? 0.112 : 0.105;
   const chestW = isFemale ? 0.28 : 0.34;
@@ -347,11 +382,9 @@ export function createRemoteAvatar(options: {
   const waistW = isFemale ? 0.22 : 0.27;
   const legScaleY = isFemale ? 0.95 : 1.0;
 
-  // Pelvis / body pivot (allows realistic breathing, flinch, crouch, and elimination fall)
   const bodyPivot = new THREE.Group();
   proceduralRoot.add(bodyPivot);
 
-  // --- LEGS (hip pivot -> thigh -> knee -> shin -> ankle boot) ---
   const buildLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
     hip.position.set(side * hipW, 0.89 * legScaleY, 0);
@@ -364,7 +397,6 @@ export function createRemoteAvatar(options: {
     thigh.position.y = -0.21 * legScaleY;
     hip.add(thigh);
 
-    // Tactical thigh drop holster / strap
     const strap = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(isFemale ? 0.084 : 0.09, isFemale ? 0.08 : 0.086, 0.045, 14)),
       leatherMat
@@ -381,7 +413,6 @@ export function createRemoteAvatar(options: {
     knee.position.y = -0.42 * legScaleY;
     hip.add(knee);
 
-    // Low-profile articulated knee pad
     const kneePad = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.062, 12, 10)), vestMat);
     kneePad.scale.set(0.95, 1.05, 0.65);
     kneePad.position.set(0, 0, -0.045);
@@ -394,7 +425,6 @@ export function createRemoteAvatar(options: {
     shin.position.y = -0.2 * legScaleY;
     knee.add(shin);
 
-    // Modern combat boot facing -Z
     const bootAnkle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.058, 0.1, 12)), leatherMat);
     bootAnkle.position.set(0, -0.41 * legScaleY, 0);
     knee.add(bootAnkle);
@@ -413,7 +443,6 @@ export function createRemoteAvatar(options: {
   const leftLeg = buildLeg(-1);
   const rightLeg = buildLeg(1);
 
-  // Pelvis block + utility belt
   const pelvis = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(waistW * 0.54, isFemale ? waistW * 0.6 : waistW * 0.56, 0.16, 16)),
     darkBaseMat
@@ -434,12 +463,10 @@ export function createRemoteAvatar(options: {
   buckle.position.set(0, 0.995 * legScaleY, -chestD * 0.48);
   bodyPivot.add(buckle);
 
-  // --- UPPER TORSO PIVOT (rotates smoothly with aim pitch & breathing) ---
   const torsoPivot = new THREE.Group();
   torsoPivot.position.set(0, 1.01 * legScaleY, 0);
   bodyPivot.add(torsoPivot);
 
-  // Tapered modern tactical jacket torso
   const abdomen = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(chestW * 0.49, waistW * 0.51, 0.24, 16)),
     jacketMat
@@ -456,7 +483,6 @@ export function createRemoteAvatar(options: {
   chest.position.set(0, 0.34, 0);
   torsoPivot.add(chest);
 
-  // Fitted composite plate carrier / chest harness (dark matte ballistic Cordura)
   const frontPlate = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(chestW * 0.74, 0.28, 0.065)),
     vestMat
@@ -471,7 +497,6 @@ export function createRemoteAvatar(options: {
   backPlate.position.set(0, 0.32, chestD * 0.41);
   torsoPivot.add(backPlate);
 
-  // Minimal chest mag pouches & shoulder strap trim
   for (let i = -1; i <= 1; i++) {
     const magPouch = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.058, 0.095, 0.036)),
@@ -484,13 +509,11 @@ export function createRemoteAvatar(options: {
     const strapTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.042, 0.06, 0.21)), leatherMat);
     strapTop.position.set(s * (chestW * 0.28), 0.47, 0);
     torsoPivot.add(strapTop);
-    // Thin operator accent seam along collar/chest
     const seam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.014, 0.24, 0.012)), trimMat);
     seam.position.set(s * (chestW * 0.35), 0.31, -chestD * 0.52);
     torsoPivot.add(seam);
   }
 
-  // Stand-up modern jacket collar
   const collar = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.092, 0.112, 0.075, 16)),
     darkBaseMat
@@ -498,7 +521,6 @@ export function createRemoteAvatar(options: {
   collar.position.set(0, 0.485, 0.005);
   torsoPivot.add(collar);
 
-  // Neck
   const neck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.056, 0.064, 0.11, 14)), skinMat);
   neck.position.set(0, 0.535, 0);
   torsoPivot.add(neck);
@@ -513,19 +535,19 @@ export function createRemoteAvatar(options: {
   cranium.position.set(0, 0.095, 0);
   headPivot.add(cranium);
 
-  // Sculpted jawline
-  const jaw = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(isFemale ? 0.066 : 0.074, isFemale ? 0.048 : 0.058, 0.085, 14)), skinMat);
+  const jaw = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(isFemale ? 0.066 : 0.074, isFemale ? 0.048 : 0.058, 0.085, 14)),
+    skinMat
+  );
   jaw.scale.set(0.95, 1.0, 0.95);
   jaw.position.set(0, 0.032, -0.015);
   headPivot.add(jaw);
 
-  // Nose bridge
   const nose = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.022, 0.042, 0.034)), skinMat);
   nose.rotation.x = 0.25;
   nose.position.set(0, 0.082, -0.105);
   headPivot.add(nose);
 
-  // Eyes (facing -Z) + subtle brow ridge
   for (const s of [-1, 1] as const) {
     const eyeWhite = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.014, 10, 8)), scleraMat);
     eyeWhite.scale.set(1.15, 0.72, 0.6);
@@ -541,14 +563,12 @@ export function createRemoteAvatar(options: {
     brow.position.set(s * 0.034, 0.118, -0.098);
     headPivot.add(brow);
 
-    // Ears
     const ear = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.02, 8, 8)), skinMat);
     ear.scale.set(0.45, 1.15, 0.8);
     ear.position.set(s * (isFemale ? 0.091 : 0.097), 0.09, 0.008);
     headPivot.add(ear);
   }
 
-  // Distinct styled hair silhouettes (no cartoon helmets or robot heads)
   const hairCap = new THREE.Mesh(
     trackGeo(new THREE.SphereGeometry(isFemale ? 0.11 : 0.116, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.6)),
     hairMat
@@ -558,7 +578,6 @@ export function createRemoteAvatar(options: {
   headPivot.add(hairCap);
 
   if (isFemale) {
-    // Swept side framing locks + tied tactical ponytail
     for (const s of [-1, 1] as const) {
       const lock = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.016, 0.08, 6, 8)), hairMat);
       lock.position.set(s * 0.082, 0.08, -0.045);
@@ -574,14 +593,12 @@ export function createRemoteAvatar(options: {
     ponytail.rotation.x = 0.24;
     headPivot.add(ponytail);
   } else {
-    // Short angular modern crop top fade
     const cropTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.145, 0.042, 0.165)), hairMat);
     cropTop.position.set(0, 0.205, -0.015);
     cropTop.rotation.x = -0.14;
     headPivot.add(cropTop);
   }
 
-  // Minimal single-ear tactical comms earpiece + boom mic
   const commUnit = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.02, 0.045, 0.038)), gunMetalMat);
   commUnit.position.set(-0.098, 0.092, 0.005);
   headPivot.add(commUnit);
@@ -591,7 +608,6 @@ export function createRemoteAvatar(options: {
   micBoom.position.set(-0.072, 0.056, -0.055);
   headPivot.add(micBoom);
 
-  // --- ARMS & NATURAL GLOVED HANDS ---
   const buildArm = (side: -1 | 1) => {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * shoulderW, 0.41, 0);
@@ -618,7 +634,6 @@ export function createRemoteAvatar(options: {
     forearm.position.y = -0.125;
     elbow.add(forearm);
 
-    // Wrist glove cuff + natural hand
     const hand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.058, 0.082, 0.048)), leatherMat);
     hand.position.y = -0.27;
     elbow.add(hand);
@@ -629,13 +644,11 @@ export function createRemoteAvatar(options: {
   const leftArm = buildArm(-1);
   const rightArm = buildArm(1);
 
-  // Default relaxed two-handed tactical rifle stance (aimed along -Z)
   rightArm.shoulder.rotation.set(1.18, 0.08, -0.14);
   rightArm.elbow.rotation.set(0.32, 0, 0);
   leftArm.shoulder.rotation.set(1.12, -0.52, 0.22);
   leftArm.elbow.rotation.set(0.55, 0, 0);
 
-  // Proportional 3rd-person weapon rig supporting all 5 weapon classes & 7 finishes
   const gunPivot = new THREE.Group();
   gunPivot.position.set(0.02, -0.28, -0.05);
   gunPivot.rotation.set(-1.46, 0.04, 0);
@@ -672,6 +685,9 @@ export function createRemoteAvatar(options: {
   foregrip.position.set(0, -0.042, -0.3);
   gunPivot.add(foregrip);
 
+  // Enable shadow casting across all body + weapon meshes before attaching glow/hit meshes
+  enableShadows(bodyPivot);
+
   const muzzlePoint = new THREE.Object3D();
   muzzlePoint.position.set(0, 0.026, -0.63);
   gunPivot.add(muzzlePoint);
@@ -681,7 +697,18 @@ export function createRemoteAvatar(options: {
   muzzleFlash.scale.set(0.85, 0.85, 1.5);
   gunPivot.add(muzzleFlash);
 
-  const applyWeaponAppearance = (wId: WeaponId, wsId: WeaponSkinId) => {
+  const hitRim = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.24, 0.92, 6, 12)), hitRimMat);
+  hitRim.position.set(0, 0.98 * legScaleY, 0);
+  proceduralRoot.add(hitRim);
+
+  const applySkin = (nextSkinId: SkinId) => {
+    const pal = SKINS[nextSkinId] || SKINS.cobalt;
+    jacketMat.color.setHex(pal.primaryHex);
+    vestMat.color.setHex(pal.armorHex);
+    trimMat.color.setHex(pal.accentHex);
+  };
+
+  const applyWeaponAppearance = (wId: WeaponId, wsId: WeaponSkinId = options.weaponSkin || 'black_steel') => {
     const ws = WEAPON_SKINS[wsId] || WEAPON_SKINS.black_steel;
     gunMetalMat.color.setHex(ws.metalHex);
     gunMetalMat.metalness = ws.metalness;
@@ -750,7 +777,6 @@ export function createRemoteAvatar(options: {
       foregrip.visible = false;
       muzzlePoint.position.set(0, 0.028, -0.84);
     } else {
-      // pulse (SR-07 Arc Rifle)
       receiver.scale.set(1, 1, 1);
       receiver.position.set(0, 0.015, -0.12);
       handguard.visible = true;
@@ -769,32 +795,136 @@ export function createRemoteAvatar(options: {
     }
     muzzleFlash.position.copy(muzzlePoint.position);
   };
-  applyWeaponAppearance(currentWeapon, currentWeaponSkin);
+  applyWeaponAppearance(options.weapon, options.weaponSkin || 'black_steel');
 
-  // Brief hit-flash torso aura
-  const hitRim = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.24, 0.92, 6, 12)), hitRimMat);
-  hitRim.position.set(0, 0.98 * legScaleY, 0);
-  proceduralRoot.add(hitRim);
+  const setHitEmissive = (amount: number) => {
+    const a = Math.max(0, Math.min(1, amount));
+    hitRimMat.opacity = a * 0.36;
+    for (const m of flashMaterials) {
+      m.emissive.setHex(a > 0.02 ? 0x992211 : 0x000000);
+      m.emissiveIntensity = a * 0.55;
+    }
+  };
 
-  // Overhead real player username + health bar sprite
+  return {
+    proceduralRoot,
+    bodyPivot,
+    torsoPivot,
+    headPivot,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    gunPivot,
+    muzzlePoint,
+    muzzleFlash,
+    muzzleFlashMat,
+    hitRimMat,
+    contactShadow,
+    legScaleY,
+    applySkin,
+    applyWeaponAppearance,
+    setOpacity,
+    setHitEmissive,
+    dispose: () => {
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+    },
+  };
+}
+
+function lerpAngle(current: number, target: number, alpha: number): number {
+  let diff = (target - current) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * alpha;
+}
+
+/**
+ * Operator avatar representing an actual connected multiplayer player (never a bot).
+ *
+ * Asset Honesty Notice:
+ * No photorealistic `.glb` human character files are bundled in this workspace.
+ * By default this renders an upgraded, human-proportioned procedural operator rig
+ * (`male_vanguard` / Kai Mercer or `female_specter` / Lyra Vance) with ripstop fabric
+ * PBR maps, sculpted face/hair, dark modern tactical jacket & harness, natural hands,
+ * smooth network interpolation, and idle / move / aim / hit / eliminate / respawn animations.
+ * When studio-rigged GLB models are added in `src/game/avatarLoader.ts`, this module
+ * automatically loads and cross-fades their skeletal animations without changing game code.
+ */
+export function createRemoteAvatar(options: {
+  id: string;
+  name: string;
+  avatarId: AvatarId;
+  skin: SkinId;
+  weapon: WeaponId;
+  weaponSkin?: WeaponSkinId;
+  initialPos: Vec3;
+  initialYaw: number;
+  health: number;
+  maxHealth: number;
+  alive: boolean;
+  connected: boolean;
+}): RemoteAvatarHandle {
+  const { id } = options;
+  const avatarId: AvatarId = AVATARS[options.avatarId] ? options.avatarId : 'male_vanguard';
+  const isFemale = avatarId === 'female_specter';
+
+  let skinId: SkinId = SKINS[options.skin] ? options.skin : 'cobalt';
+  let currentName = options.name;
+  let currentWeapon: WeaponId = options.weapon;
+  let currentWeaponSkin: WeaponSkinId =
+    options.weaponSkin && WEAPON_SKINS[options.weaponSkin] ? options.weaponSkin : 'black_steel';
+  let currentHealth = options.health;
+  let currentMaxHealth = Math.max(1, options.maxHealth);
+  let currentAlive = options.alive;
+  let currentConnected = options.connected;
+
+  const skin = SKINS[skinId];
+
+  const root = new THREE.Group();
+  root.name = `remote_operator_${id}`;
+
+  const visuals = createHumanoidVisuals({
+    avatarId,
+    skinId,
+    weapon: currentWeapon,
+    weaponSkin: currentWeaponSkin,
+  });
+  const {
+    proceduralRoot,
+    bodyPivot,
+    torsoPivot,
+    headPivot,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    gunPivot,
+    muzzlePoint,
+    muzzleFlash,
+    muzzleFlashMat,
+    legScaleY,
+  } = visuals;
+  root.add(proceduralRoot);
+
+  // Overhead real player username + health bar sprite clearly marked ONLINE PLAYER
   const initLabelText = currentConnected ? currentName : `${currentName} (offline)`;
-  const opTag = AVATARS[avatarId].callsign;
+  const opTag = 'ONLINE PLAYER';
   const labelTex = createNameplateTexture(
     initLabelText,
     skin.primary,
     currentHealth / currentMaxHealth,
     opTag
   );
-  const labelMat = trackMat(
-    new THREE.SpriteMaterial({
-      map: labelTex,
-      transparent: true,
-      depthTest: false,
-    })
-  );
+  const labelMat = new THREE.SpriteMaterial({
+    map: labelTex,
+    transparent: true,
+    depthTest: false,
+  });
   const labelSprite = new THREE.Sprite(labelMat);
-  labelSprite.position.set(0, isFemale ? 2.02 : 2.1, 0);
-  labelSprite.scale.set(1.62, 0.42, 1);
+  labelSprite.position.set(0, isFemale ? 2.04 : 2.12, 0);
+  labelSprite.scale.set(1.76, 0.45, 1);
   labelSprite.renderOrder = 10;
   root.add(labelSprite);
 
@@ -874,7 +1004,7 @@ export function createRemoteAvatar(options: {
       if (weapon !== currentWeapon) {
         currentWeapon = weapon;
         handle.weapon = weapon;
-        applyWeaponAppearance(weapon, currentWeaponSkin);
+        visuals.applyWeaponAppearance(weapon, currentWeaponSkin);
       }
       lastPacketAt = performance.now();
       if (staleFlag) {
@@ -899,16 +1029,13 @@ export function createRemoteAvatar(options: {
       if (SKINS[nextSkin] && nextSkin !== skinId) {
         skinId = nextSkin;
         handle.skin = skinId;
-        const nextPalette = SKINS[skinId];
-        jacketMat.color.setHex(nextPalette.primaryHex);
-        vestMat.color.setHex(nextPalette.armorHex);
-        trimMat.color.setHex(nextPalette.accentHex);
+        visuals.applySkin(skinId);
       }
 
       if (nextWeaponSkin && WEAPON_SKINS[nextWeaponSkin] && nextWeaponSkin !== currentWeaponSkin) {
         currentWeaponSkin = nextWeaponSkin;
         handle.weaponSkin = currentWeaponSkin;
-        applyWeaponAppearance(currentWeapon, currentWeaponSkin);
+        visuals.applyWeaponAppearance(currentWeapon, currentWeaponSkin);
       }
 
       if (wasAlive && !alive) {
@@ -946,7 +1073,7 @@ export function createRemoteAvatar(options: {
       root.visible = currentConnected;
       bodyPivot.position.set(0, 0, 0);
       bodyPivot.rotation.set(0, 0, 0);
-      setAvatarOpacity(0.15);
+      visuals.setOpacity(0.15);
       glbAsset?.setAnimState('respawn', 0.1);
       renderLabel(currentName, 1);
     },
@@ -1020,7 +1147,7 @@ export function createRemoteAvatar(options: {
         const eased = 1 - Math.pow(1 - elimProgress, 3);
         bodyPivot.position.y = -eased * 0.42;
         bodyPivot.rotation.x = eased * 1.18;
-        setAvatarOpacity(1 - eased);
+        visuals.setOpacity(1 - eased);
         labelSprite.visible = false;
         if (elimProgress >= 1) {
           root.visible = false;
@@ -1032,12 +1159,12 @@ export function createRemoteAvatar(options: {
           respawnProgress = Math.min(1, respawnProgress + dt * 2.8);
           const eased = 1 - Math.pow(1 - respawnProgress, 3);
           bodyPivot.position.y = (1 - eased) * -0.18;
-          setAvatarOpacity(0.2 + eased * 0.8);
+          visuals.setOpacity(0.2 + eased * 0.8);
           const sc = 0.94 + eased * 0.06;
           proceduralRoot.scale.set(sc, sc, sc);
         } else {
           proceduralRoot.scale.set(1, 1, 1);
-          setAvatarOpacity(1);
+          visuals.setOpacity(1);
         }
 
         // Natural breathing & locomotion cycle
@@ -1069,7 +1196,7 @@ export function createRemoteAvatar(options: {
       // Decay flash & recoil timers
       if (hitFlash > 0) {
         hitFlash = Math.max(0, hitFlash - dt * 5.2);
-        hitRimMat.opacity = hitFlash * 0.36;
+        visuals.setHitEmissive(hitFlash);
       }
       if (fireRecoil > 0) {
         fireRecoil = Math.max(0, fireRecoil - dt * 11.5);
@@ -1089,8 +1216,8 @@ export function createRemoteAvatar(options: {
     dispose() {
       disposed = true;
       glbAsset?.dispose();
-      geos.forEach((g) => g.dispose());
-      mats.forEach((m) => m.dispose());
+      visuals.dispose();
+      labelMat.dispose();
       labelTex.dispose();
     },
   };

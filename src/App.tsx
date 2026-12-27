@@ -104,6 +104,7 @@ const INITIAL_AR_CAM: ARCameraState = {
   facingMode: 'unknown',
   videoWidth: 0,
   videoHeight: 0,
+  webXrSupported: false,
 };
 
 const INITIAL_MOTION_STATE: MotionSensorState = {
@@ -254,6 +255,7 @@ export default function App() {
   // Attach live rear camera <video> element once mounted
   useEffect(() => {
     arCameraRef.current?.attachVideoElement(videoRef.current);
+    engineRef.current?.attachCameraVideo(videoRef.current);
   }, []);
 
   // Initialize AR camera manager, transparent Three.js engine, input controller, and multiplayer client
@@ -491,6 +493,7 @@ export default function App() {
       deadzoneDeg: initSettings.motionDeadzone,
     });
     engine.attachMotionController(motionCtrl);
+    engine.attachCameraVideo(videoRef.current);
     engineRef.current = engine;
 
     let pumpId = 0;

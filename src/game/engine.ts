@@ -173,6 +173,20 @@ export class GameEngine {
   private viewmodelCamera: THREE.PerspectiveCamera;
   private viewmodel: FirstPersonViewmodel;
   private showcaseTarget: ARTargetRig;
+  private worldHemi: THREE.HemisphereLight;
+  private worldKey: THREE.DirectionalLight;
+  private vmHemi: THREE.HemisphereLight;
+  private shadowGroundGeo: THREE.CircleGeometry;
+  private shadowGroundMat: THREE.ShadowMaterial;
+  private shadowGroundMesh: THREE.Mesh;
+  private cameraVideo: HTMLVideoElement | null = null;
+  private lightSampleCanvas: HTMLCanvasElement | null = null;
+  private lightSampleCtx: CanvasRenderingContext2D | null = null;
+  private lightSampleAccum = 0;
+  private targetLightScale = 1.0;
+  private currentLightScale = 1.0;
+  private targetEnvTint = new THREE.Color(0xd8e4f0);
+  private currentEnvTint = new THREE.Color(0xd8e4f0);
   private bolts: PooledBolt[] = [];
   private particles: PooledParticle[] = [];
   private popups: PooledDamagePopup[] = [];
@@ -322,7 +336,8 @@ export class GameEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // Subtle cinematic exposure strictly on virtual 3D assets (live camera video stays untouched)
     this.renderer.toneMappingExposure = 1.08;
-    this.renderer.shadowMap.enabled = false; // No ground plane exists in AR mode
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.applyQualityPixelRatio();
     // Disable automatic clear so we can render World AR pass + depth-cleared Viewmodel pass cleanly
     this.renderer.autoClear = false;
@@ -336,12 +351,12 @@ export class GameEngine {
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost, false);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored, false);
 
-    // === PASS 1: World AR Scene (floating drones, projectiles, particles) ===
+    // === PASS 1: World AR Scene (virtual human operatives, cast ground shadows, projectiles, particles) ===
     this.scene = new THREE.Scene();
     this.scene.background = null; // Strictly transparent
     this.scene.fog = null; // No artificial fog blocking camera feed
 
-    // Studio metallic reflections shared by both AR drones and first-person weapon viewmodel
+    // Studio metallic reflections shared by both AR operatives and first-person weapon viewmodel
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
     this.envTex = pmrem.fromScene(roomEnv, 0.04).texture;
@@ -349,14 +364,36 @@ export class GameEngine {
     roomEnv.dispose();
     pmrem.dispose();
 
-    const worldHemi = new THREE.HemisphereLight(0xd8e4f0, 0x262c36, 0.92);
-    this.scene.add(worldHemi);
-    const worldKey = new THREE.DirectionalLight(0xfff1e0, 2.05);
-    worldKey.position.set(6, 12, 8);
-    this.scene.add(worldKey);
-    const worldRim = new THREE.DirectionalLight(0x7ab8e8, 1.15);
+    this.worldHemi = new THREE.HemisphereLight(0xd8e4f0, 0x262c36, 0.94);
+    this.scene.add(this.worldHemi);
+    this.worldKey = new THREE.DirectionalLight(0xfff1e0, 2.05);
+    this.worldKey.position.set(5, 11, 7);
+    this.worldKey.castShadow = !this.isSoftwareGl;
+    const shadowRes = quality === 'LOW' ? 512 : 1024;
+    this.worldKey.shadow.mapSize.set(shadowRes, shadowRes);
+    this.worldKey.shadow.camera.near = 0.5;
+    this.worldKey.shadow.camera.far = 42;
+    this.worldKey.shadow.camera.left = -18;
+    this.worldKey.shadow.camera.right = 18;
+    this.worldKey.shadow.camera.top = 18;
+    this.worldKey.shadow.camera.bottom = -18;
+    this.worldKey.shadow.bias = -0.0008;
+    this.worldKey.shadow.normalBias = 0.02;
+    this.scene.add(this.worldKey);
+    this.scene.add(this.worldKey.target);
+    const worldRim = new THREE.DirectionalLight(0x7ab8e8, 1.12);
     worldRim.position.set(-8, 6, -10);
     this.scene.add(worldRim);
+
+    // Invisible shadow-only floor plane at feet elevation (y = -1.25): shows ONLY real cast shadows over live camera
+    this.shadowGroundGeo = new THREE.CircleGeometry(28, 48);
+    this.shadowGroundMat = new THREE.ShadowMaterial({ opacity: 0.34 });
+    this.shadowGroundMesh = new THREE.Mesh(this.shadowGroundGeo, this.shadowGroundMat);
+    this.shadowGroundMesh.rotation.x = -Math.PI / 2;
+    this.shadowGroundMesh.position.set(0, -1.25, 0);
+    this.shadowGroundMesh.receiveShadow = true;
+    this.shadowGroundMesh.renderOrder = 0;
+    this.scene.add(this.shadowGroundMesh);
 
     this.camera = new THREE.PerspectiveCamera(64, width / height, 0.08, 140);
     this.camera.rotation.order = 'YXZ';
@@ -369,8 +406,8 @@ export class GameEngine {
     this.viewmodelScene.environment = this.envTex;
 
     // Cinematic warm-key / cool-rim 3-point rig for realistic gunmetal, titanium & glove separation
-    const vmHemi = new THREE.HemisphereLight(0xe4edf6, 0x2c323c, 0.88);
-    this.viewmodelScene.add(vmHemi);
+    this.vmHemi = new THREE.HemisphereLight(0xe4edf6, 0x2c323c, 0.88);
+    this.viewmodelScene.add(this.vmHemi);
 
     const vmKey = new THREE.DirectionalLight(0xfff0dd, 2.55);
     vmKey.position.set(2.4, 3.8, 2.2);
@@ -400,12 +437,13 @@ export class GameEngine {
       this.renderer.compile(this.viewmodelScene, this.viewmodelCamera);
     }
 
-    // Clean floating virtual avatar preview visible only on the Title Screen (before camera starts)
+    // Clean floating virtual human operative preview visible only when active showcase requested
     this.showcaseTarget = createARTargetRig('NOVA-VR', 'cobalt', {
-      archetype: 'avatar',
+      avatarId: 'female_specter',
+      weapon: 'ump',
       targetId: 'showcase',
     });
-    this.showcaseTarget.root.position.set(1.55, -1.05, -4.6);
+    this.showcaseTarget.root.position.set(1.55, -1.25, -4.6);
     this.scene.add(this.showcaseTarget.root);
 
     // Shared pooled two-layer energy tracers (white-hot needle core + additive glowing sheath)
@@ -519,6 +557,63 @@ export class GameEngine {
 
   public attachMotionController(controller: MotionAimController | null): void {
     this.motionController = controller;
+  }
+
+  public attachCameraVideo(video: HTMLVideoElement | null): void {
+    this.cameraVideo = video;
+  }
+
+  private sampleLiveCameraLighting(dt: number): void {
+    this.lightSampleAccum += dt;
+    if (this.lightSampleAccum >= 0.45) {
+      this.lightSampleAccum = 0;
+      const vid = this.cameraVideo;
+      if (vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+        try {
+          if (!this.lightSampleCanvas) {
+            this.lightSampleCanvas = document.createElement('canvas');
+            this.lightSampleCanvas.width = 16;
+            this.lightSampleCanvas.height = 16;
+            this.lightSampleCtx = this.lightSampleCanvas.getContext('2d', { willReadFrequently: true });
+          }
+          const ctx = this.lightSampleCtx;
+          if (ctx) {
+            ctx.drawImage(vid, 0, 0, 16, 16);
+            const data = ctx.getImageData(0, 0, 16, 16).data;
+            let rSum = 0;
+            let gSum = 0;
+            let bSum = 0;
+            const pxCount = data.length / 4;
+            for (let i = 0; i < data.length; i += 4) {
+              rSum += data[i];
+              gSum += data[i + 1];
+              bSum += data[i + 2];
+            }
+            const rAvg = rSum / pxCount / 255;
+            const gAvg = gSum / pxCount / 255;
+            const bAvg = bSum / pxCount / 255;
+            const luma = 0.2126 * rAvg + 0.7152 * gAvg + 0.0722 * bAvg;
+            this.targetLightScale = THREE.MathUtils.clamp(0.76 + luma * 0.56, 0.78, 1.28);
+            const maxC = Math.max(0.05, rAvg, gAvg, bAvg);
+            this.targetEnvTint
+              .setRGB(
+                THREE.MathUtils.lerp(0.84, rAvg / maxC, 0.28),
+                THREE.MathUtils.lerp(0.88, gAvg / maxC, 0.24),
+                THREE.MathUtils.lerp(0.94, bAvg / maxC, 0.28)
+              );
+          }
+        } catch {
+          // Ignore canvas read errors on restricted streams
+        }
+      }
+    }
+    this.currentLightScale = THREE.MathUtils.damp(this.currentLightScale, this.targetLightScale, 3.5, dt);
+    this.currentEnvTint.lerp(this.targetEnvTint, Math.min(1, dt * 3.0));
+    this.worldHemi.intensity = 0.94 * this.currentLightScale;
+    this.worldKey.intensity = 2.05 * this.currentLightScale;
+    this.worldHemi.color.copy(this.currentEnvTint);
+    this.vmHemi.intensity = 0.88 * this.currentLightScale;
+    this.vmHemi.color.copy(this.currentEnvTint);
   }
 
   public resetAim(): void {
@@ -1045,29 +1140,35 @@ export class GameEngine {
   }
 
   private spawnPracticeTargets(): void {
-    // Mix of original fictional Training Robots and Futuristic Virtual Player Avatars
+    // Human-proportioned virtual practice operatives standing on shared AR floor plane (y = -1.25)
     // positioned in the game's virtual coordinate space relative to targetDistance.
     const defs: Array<{
       name: string;
-      archetype: 'robot' | 'avatar';
+      avatarId: AvatarId;
+      weapon: WeaponId;
       pattern: TargetPattern;
       yaw: number;
       distScale: number;
       y: number;
       speed: number;
       skin: SkinId;
+      hairHex: number;
+      skinToneHex: number;
       hp: number;
     }> = [
-      { name: 'AEGIS-01', archetype: 'robot', pattern: 'patrol', yaw: -0.44, distScale: 0.94, y: -1.18, speed: 0.68, skin: 'amber', hp: 100 },
-      { name: 'NOVA-VR', archetype: 'avatar', pattern: 'strafe', yaw: 0.0, distScale: 1.0, y: -1.2, speed: 0.85, skin: 'cobalt', hp: 100 },
-      { name: 'SENTINEL-04', archetype: 'robot', pattern: 'guard', yaw: 0.46, distScale: 0.96, y: -1.18, speed: 0.62, skin: 'crimson', hp: 100 },
-      { name: 'KESTREL', archetype: 'avatar', pattern: 'weave', yaw: -0.82, distScale: 1.18, y: -1.12, speed: 0.72, skin: 'emerald', hp: 100 },
-      { name: 'STRIKER-07', archetype: 'robot', pattern: 'strafe', yaw: 0.84, distScale: 1.16, y: -1.15, speed: 0.76, skin: 'amber', hp: 100 },
+      { name: 'AEGIS-01', avatarId: 'male_vanguard', weapon: 'pulse', pattern: 'patrol', yaw: -0.44, distScale: 0.94, y: -1.25, speed: 0.68, skin: 'amber', hairHex: 0x1a1817, skinToneHex: 0xb8866b, hp: 100 },
+      { name: 'NOVA-VR', avatarId: 'female_specter', weapon: 'ump', pattern: 'strafe', yaw: 0.0, distScale: 1.0, y: -1.25, speed: 0.85, skin: 'cobalt', hairHex: 0x261b18, skinToneHex: 0xc89a7e, hp: 100 },
+      { name: 'SENTINEL-04', avatarId: 'male_vanguard', weapon: 'woodpecker', pattern: 'guard', yaw: 0.46, distScale: 0.96, y: -1.25, speed: 0.62, skin: 'crimson', hairHex: 0x2d231c, skinToneHex: 0xa67458, hp: 100 },
+      { name: 'KESTREL', avatarId: 'female_specter', weapon: 'desert_eagle', pattern: 'weave', yaw: -0.82, distScale: 1.18, y: -1.25, speed: 0.72, skin: 'emerald', hairHex: 0x151313, skinToneHex: 0xd1a387, hp: 100 },
+      { name: 'STRIKER-07', avatarId: 'male_vanguard', weapon: 'm40', pattern: 'strafe', yaw: 0.84, distScale: 1.16, y: -1.25, speed: 0.76, skin: 'amber', hairHex: 0x211f20, skinToneHex: 0xc49477, hp: 100 },
     ];
     defs.forEach((cfg, i) => {
       const id = `ar-target-${i}`;
       const rig = createARTargetRig(cfg.name, cfg.skin, {
-        archetype: cfg.archetype,
+        avatarId: cfg.avatarId,
+        weapon: cfg.weapon,
+        hairHex: cfg.hairHex,
+        skinToneHex: cfg.skinToneHex,
         targetId: id,
       });
       const dist = THREE.MathUtils.clamp(this.targetDistance * cfg.distScale, 4.5, 25);
@@ -1455,10 +1556,10 @@ export class GameEngine {
       );
       this.showcaseTarget.root.position.set(
         1.55 + Math.sin(this.elapsed * 0.65) * 0.18,
-        -1.05,
+        -1.25,
         -4.6
       );
-      this.showcaseTarget.root.lookAt(0, -1.05, 0);
+      this.showcaseTarget.root.lookAt(0, -1.25, 0);
       this.showcaseTarget.animate(dt, this.elapsed, { moveSpeed: 0.12 });
       return;
     }
@@ -1493,6 +1594,11 @@ export class GameEngine {
       }
     }
     this.camera.position.copy(this.playerVirtualPos);
+    // Keep invisible AR ground shadow receiver centered under the player's horizontal coordinates
+    this.shadowGroundMesh.position.set(this.playerVirtualPos.x, -1.25, this.playerVirtualPos.z);
+    this.worldKey.position.set(this.playerVirtualPos.x + 5, 11, this.playerVirtualPos.z + 7);
+    this.worldKey.target.position.set(this.playerVirtualPos.x, -1.25, this.playerVirtualPos.z);
+    this.sampleLiveCameraLighting(dt);
 
     // Smooth ADS & Sprint blend states + dynamic FOV zoom/widening
     const effectiveAds = this.adsActive && !this.reloading ? 1 : 0;
@@ -1685,8 +1791,9 @@ export class GameEngine {
         const windup = t.fireCooldown < 0.65 && t.fireCooldown > 0 ? 1 - t.fireCooldown / 0.65 : 0;
         if (t.fireCooldown <= 0 && this.alive) {
           t.fireCooldown = 3.4 + Math.random() * 2.2;
-          _v1.copy(t.rig.root.position);
-          _v1.y += 1.25; // fire from chest emitter height
+          t.rig.triggerFire();
+          t.rig.root.updateMatrixWorld(true);
+          t.rig.getMuzzleWorldPos(_v1);
           _v2.set(0, 0, 0).sub(_v1).normalize();
           this.spawnBolt(_v1, _v2, 'bot', 'bot');
         }
@@ -1908,6 +2015,8 @@ export class GameEngine {
       pop.tex.dispose();
     });
     this.popups = [];
+    this.shadowGroundGeo.dispose();
+    this.shadowGroundMat.dispose();
     this.envTex?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {

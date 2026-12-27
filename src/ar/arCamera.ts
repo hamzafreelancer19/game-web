@@ -6,6 +6,7 @@ export interface ARCameraState {
   facingMode: 'environment' | 'user' | 'unknown';
   videoWidth: number;
   videoHeight: number;
+  webXrSupported: boolean;
 }
 
 /**
@@ -22,6 +23,7 @@ export class ARCameraManager {
     facingMode: 'unknown',
     videoWidth: 0,
     videoHeight: 0,
+    webXrSupported: false,
   };
   private onChange: (state: ARCameraState) => void;
   private startToken = 0;
@@ -29,6 +31,16 @@ export class ARCameraManager {
 
   constructor(onChange: (state: ARCameraState) => void) {
     this.onChange = onChange;
+    if (typeof navigator !== 'undefined' && 'xr' in navigator) {
+      const xr = (navigator as Navigator & { xr?: { isSessionSupported?: (mode: string) => Promise<boolean> } }).xr;
+      xr?.isSessionSupported?.('immersive-ar')
+        .then((supported) => {
+          if (supported) {
+            this.emit({ webXrSupported: true });
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   public getState(): ARCameraState {

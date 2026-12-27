@@ -149,6 +149,7 @@ export function HUD({
   cameraActive,
   cameraOffByUser,
   settings,
+  arCamera,
   motionState,
   onPause,
   onExitGame,
@@ -374,7 +375,9 @@ export function HUD({
           </div>
           <div className="text-[9px] sm:text-[10px] text-slate-300/85 whitespace-nowrap mt-0.5 leading-none">
             {mode === 'practice'
-              ? `Virtual coords · Room AR unavailable`
+              ? arCamera.webXrSupported
+                ? 'Virtual coords · Optical AR (no room mesh)'
+                : 'Virtual coords · Room AR unavailable'
               : `Room ${roomCode || '—'} · Shared virtual coords`}
           </div>
         </div>

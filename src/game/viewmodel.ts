@@ -90,8 +90,8 @@ function buildTacticalHand(
   const g = new THREE.Group();
   const s = side === 'right' ? 1 : -1;
 
-  // Natural human-scale glove ratio matched cleanly to rifle receiver width
-  g.scale.setScalar(0.90);
+  // Natural human-scale glove ratio matched cleanly to receiver width
+  g.scale.setScalar(0.84);
 
   // Continuous forearm tactical sleeve tapering cleanly toward lower-right viewport corner
   const forearmPts = [
@@ -670,29 +670,29 @@ export function createFirstPersonViewmodel(
     const depthComp = THREE.MathUtils.lerp(1, fovRatio, 0.62);
 
     if (aspect < 0.85) {
-      responsivePosX = 0.088;
-      responsivePosY = -0.184;
-      responsivePosZ = -0.90 * depthComp;
-      responsiveScale = 0.61;
-      baseRot.set(0.044, 0.085, 0.014, 'YXZ');
+      responsivePosX = 0.132;
+      responsivePosY = -0.228;
+      responsivePosZ = -1.04 * depthComp;
+      responsiveScale = 0.50;
+      baseRot.set(0.036, 0.095, 0.012, 'YXZ');
     } else if (aspect < 1.35) {
-      responsivePosX = 0.245;
-      responsivePosY = -0.148;
-      responsivePosZ = -0.70 * depthComp;
-      responsiveScale = 0.66;
-      baseRot.set(0.042, 0.118, 0.015, 'YXZ');
+      responsivePosX = 0.258;
+      responsivePosY = -0.194;
+      responsivePosZ = -0.82 * depthComp;
+      responsiveScale = 0.54;
+      baseRot.set(0.036, 0.125, 0.014, 'YXZ');
     } else if (aspect >= 2.0) {
-      responsivePosX = 0.372;
-      responsivePosY = -0.136;
-      responsivePosZ = -0.66 * depthComp;
-      responsiveScale = 0.66;
-      baseRot.set(0.042, 0.128, 0.015, 'YXZ');
+      responsivePosX = 0.378;
+      responsivePosY = -0.190;
+      responsivePosZ = -0.77 * depthComp;
+      responsiveScale = 0.54;
+      baseRot.set(0.036, 0.136, 0.014, 'YXZ');
     } else {
-      responsivePosX = 0.312;
-      responsivePosY = -0.138;
-      responsivePosZ = -0.67 * depthComp;
-      responsiveScale = 0.66;
-      baseRot.set(0.042, 0.124, 0.015, 'YXZ');
+      responsivePosX = 0.318;
+      responsivePosY = -0.192;
+      responsivePosZ = -0.78 * depthComp;
+      responsiveScale = 0.54;
+      baseRot.set(0.036, 0.132, 0.014, 'YXZ');
     }
 
     basePos.set(
@@ -967,8 +967,8 @@ export function createFirstPersonViewmodel(
     prevAmmoRatio = THREE.MathUtils.damp(prevAmmoRatio, ammoRatio, 11, dt);
     const glowBase =
       reloadProgress > 0
-        ? 0.2 + Math.sin(time * 13) * 0.12
-        : 0.48 + prevAmmoRatio * 0.56;
+        ? 0.14 + Math.sin(time * 13) * 0.08
+        : 0.24 + prevAmmoRatio * 0.28;
     rig.energyMats.forEach((m) => {
       m.emissiveIntensity = glowBase;
     });
@@ -979,10 +979,10 @@ export function createFirstPersonViewmodel(
     for (let i = 0; i < rig.ammoSegments.length; i++) {
       rig.ammoSegments[i].emissiveIntensity =
         reloadProgress > 0
-          ? 0.2 + Math.max(0, Math.sin(time * 10 - i * 0.7)) * 0.52
+          ? 0.18 + Math.max(0, Math.sin(time * 10 - i * 0.7)) * 0.38
           : i < litCount
-            ? 0.88
-            : 0.06;
+            ? 0.68
+            : 0.05;
     }
 
     // === Separate Bolt-Action Cycle (M40 Sniper) ===

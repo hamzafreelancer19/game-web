@@ -99,10 +99,10 @@ export const WEAPON_ANIM_PROFILES: Record<WeaponId, WeaponAnimProfile> = {
     flashScale: 1.22,
     breathAmp: 1.18,
     breathFreq: 1.45,
-    adsPosZ: -0.29,
-    hipOffsetX: 0,
-    hipOffsetY: 0,
-    hipOffsetZ: 0,
+    adsPosZ: -0.27,
+    hipOffsetX: -0.014,
+    hipOffsetY: 0.014,
+    hipOffsetZ: -0.025,
     switchOutRate: 7.4,
     switchInRate: 6.8,
     hasBoltCycle: false,
@@ -122,9 +122,9 @@ export const WEAPON_ANIM_PROFILES: Record<WeaponId, WeaponAnimProfile> = {
     breathAmp: 0.82,
     breathFreq: 1.18,
     adsPosZ: -0.245,
-    hipOffsetX: -0.024,
-    hipOffsetY: 0.016,
-    hipOffsetZ: -0.092,
+    hipOffsetX: -0.008,
+    hipOffsetY: -0.006,
+    hipOffsetZ: -0.075,
     switchOutRate: 5.4,
     switchInRate: 4.8,
     hasBoltCycle: false,
@@ -145,8 +145,8 @@ export const WEAPON_ANIM_PROFILES: Record<WeaponId, WeaponAnimProfile> = {
     breathFreq: 1.42,
     adsPosZ: -0.275,
     hipOffsetX: 0,
-    hipOffsetY: 0,
-    hipOffsetZ: 0,
+    hipOffsetY: 0.004,
+    hipOffsetZ: 0.01,
     switchOutRate: 7.0,
     switchInRate: 6.3,
     hasBoltCycle: false,
@@ -166,9 +166,9 @@ export const WEAPON_ANIM_PROFILES: Record<WeaponId, WeaponAnimProfile> = {
     breathAmp: 0.72,
     breathFreq: 1.08,
     adsPosZ: -0.225,
-    hipOffsetX: -0.024,
-    hipOffsetY: 0.022,
-    hipOffsetZ: -0.102,
+    hipOffsetX: -0.006,
+    hipOffsetY: -0.008,
+    hipOffsetZ: -0.088,
     switchOutRate: 4.8,
     switchInRate: 4.3,
     hasBoltCycle: true,
@@ -716,14 +716,19 @@ export function buildWeaponRig(
   trackMat: <T extends THREE.Material>(m: T) => T
 ): WeaponRig {
   const def = WEAPONS[wId];
-  const energyCol = new THREE.Color(def.hex).lerp(new THREE.Color(0xdbe8f2), 0.28);
+  const energyCol = new THREE.Color(def.hex).lerp(new THREE.Color(0xcbd5e1), 0.18);
   const energyMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: energyCol,
       emissive: energyCol,
-      emissiveIntensity: 0.85,
-      roughness: 0.24,
-      metalness: 0.22,
+      emissiveIntensity: 0.42,
+      roughness: 0.28,
+      metalness: 0.25,
+    })
+  );
+  const boreVoidMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x050608,
     })
   );
   const energyMats = [energyMat];
@@ -879,7 +884,7 @@ export function buildWeaponRig(
       ring.position.set(0, 0.02, -0.545 - i * 0.022);
       wg.add(ring);
     }
-    const bore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0068, 0.0068, 0.015, 10)), energyMat);
+    const bore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0066, 0.0066, 0.015, 12)), boreVoidMat);
     bore.rotation.x = Math.PI / 2;
     bore.position.set(0, 0.02, -0.588);
     wg.add(bore);
@@ -1045,6 +1050,10 @@ export function buildWeaponRig(
     muzzleRing.rotation.x = Math.PI / 2;
     muzzleRing.position.set(0, 0.029, -0.272);
     wg.add(muzzleRing);
+    const deagleBore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0064, 0.0064, 0.006, 12)), boreVoidMat);
+    deagleBore.rotation.x = Math.PI / 2;
+    deagleBore.position.set(0, 0.029, -0.279);
+    wg.add(deagleBore);
 
     // Underbarrel accessory rail
     addPicatinnyRail(wg, -0.09, -0.20, -0.016, 0.024, mats.darkAlloy, trackGeo);
@@ -1265,6 +1274,10 @@ export function buildWeaponRig(
     const brake = new THREE.Mesh(trackGeo(makeChamferedBlock(0.032, 0.024, 0.068, 0.0024)), mats.darkAlloy);
     brake.position.set(0, 0.018, -0.76);
     wg.add(brake);
+    const wdpkrBore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0058, 0.0058, 0.006, 12)), boreVoidMat);
+    wdpkrBore.rotation.x = Math.PI / 2;
+    wdpkrBore.position.set(0, 0.018, -0.793);
+    wg.add(wdpkrBore);
 
     const { boltCarrier, boltRestZ } = addEjectionPortAndBoltCarrier(
       wg,
@@ -1454,6 +1467,10 @@ export function buildWeaponRig(
     lugHider.rotation.x = Math.PI / 2;
     lugHider.position.set(0, 0.014, -0.375);
     wg.add(lugHider);
+    const umpBore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0062, 0.0062, 0.006, 12)), boreVoidMat);
+    umpBore.rotation.x = Math.PI / 2;
+    umpBore.position.set(0, 0.014, -0.392);
+    wg.add(umpBore);
 
     const { boltCarrier, boltRestZ } = addEjectionPortAndBoltCarrier(
       wg,
@@ -1646,6 +1663,10 @@ export function buildWeaponRig(
   brake.rotation.x = Math.PI / 2;
   brake.position.set(0, 0.032, -0.79);
   wg.add(brake);
+  const m40Bore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.006, 0.006, 0.006, 12)), boreVoidMat);
+  m40Bore.rotation.x = Math.PI / 2;
+  m40Bore.position.set(0, 0.032, -0.826);
+  wg.add(m40Bore);
 
   // Forend sling bipod stud + subtle chassis energy indicator
   const bipodBlock = new THREE.Mesh(trackGeo(makeChamferedBlock(0.028, 0.016, 0.068, 0.002)), mats.darkAlloy);
