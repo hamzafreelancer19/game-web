@@ -1,0 +1,6 @@
+{
+  "name": "MOTION STRIKE – Camera Battle 3D",
+  "description": "An original browser-based 3D multiplayer arena shooter featuring real-time local camera hand tracking, touch and desktop controls, offline practice mode, and private multiplayer rooms.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,339 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Barlow Condensed', system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --ms-bg: #090a0d;
+    --ms-surface: #12141a;
+    --ms-surface-2: #181b23;
+    --ms-border: rgba(255, 255, 255, 0.09);
+    --ms-orange: #f97316;
+    --ms-orange-deep: #ea580c;
+    --ms-metal: #9ca3af;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background-color: var(--ms-bg);
+    font-family: var(--font-body);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .gameplay-lock,
+  .gameplay-lock * {
+    touch-action: none !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -webkit-touch-callout: none !important;
+    overscroll-behavior: none !important;
+  }
+
+  .safe-hud-pad {
+    padding-top: max(0.55rem, env(safe-area-inset-top));
+    padding-right: max(0.65rem, env(safe-area-inset-right));
+    padding-bottom: max(0.55rem, env(safe-area-inset-bottom));
+    padding-left: max(0.65rem, env(safe-area-inset-left));
+  }
+
+  button,
+  a,
+  input,
+  select {
+    font-family: inherit;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek warm-orange tactical slider */
+input[type='range'].ms-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  outline: none;
+}
+
+input[type='range'].ms-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 2px;
+  background: #f97316;
+  border: 2px solid #090a0d;
+  cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type='range'].ms-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+input[type='range'].ms-slider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 2px;
+  background: #f97316;
+  border: 2px solid #090a0d;
+  cursor: pointer;
+}
+
+/* Thin dark scrollbar inside lobby panels & modals */
+.ms-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.ms-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ms-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 2px;
+}
+
+.ms-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(249, 115, 22, 0.55);
+}
+
+/* Graphite lobby surfaces (no backdrop-filter over active WebGL canvas for 60 FPS & clean renders) */
+.ms-lobby-panel {
+  background: rgba(11, 13, 17, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.ms-lobby-cta {
+  clip-path: polygon(10px 0%, 100% 0%, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0% 100%, 0% 10px);
+  background: linear-gradient(135deg, #fb923c 0%, #f97316 42%, #c2410c 100%);
+  box-shadow: 0 12px 30px rgba(249, 115, 22, 0.28), inset 0 1px 0 rgba(255, 237, 213, 0.42);
+}
+
+.ms-lobby-cta:hover:not(:disabled) {
+  background: linear-gradient(135deg, #fdba74 0%, #fb923c 42%, #ea580c 100%);
+}
+
+/* Dark obsidian translucent surfaces for HUD & modals (never applied to camera video) */
+.ms-glass {
+  background: rgba(9, 11, 15, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.ms-glass-modal {
+  background: rgba(11, 13, 18, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.68);
+}
+
+/* Tactile button press feedback */
+.ms-btn {
+  transition:
+    transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
+}
+
+.ms-btn:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* Lobby tab panel entrance */
+@keyframes msPanelIn {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.ms-panel-in {
+  animation: msPanelIn 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Mobile portrait bottom-sheet slide-up entrance */
+@keyframes msSheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ms-sheet-in {
+  animation: msSheetIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Subtle ambient hangar light sweep (compositor-only opacity + transform) */
+@keyframes msLightSweep {
+  0%,
+  100% {
+    opacity: 0.22;
+    transform: translateX(-6%) scaleY(1);
+  }
+  50% {
+    opacity: 0.38;
+    transform: translateX(6%) scaleY(1.04);
+  }
+}
+
+.ms-light-sweep {
+  animation: msLightSweep 9s ease-in-out infinite;
+}
+
+/* Subtle natural operator breathing micro-motion (compositor-only, paused under reduced motion) */
+@keyframes msHeroBreathe {
+  0%,
+  100% {
+    transform: scale(1.01) translateY(0px);
+  }
+  50% {
+    transform: scale(1.018) translateY(-2.5px);
+  }
+}
+
+.ms-hero-breathe {
+  animation: msHeroBreathe 4.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Modal & overlay entrance */
+@keyframes msModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ms-modal-in {
+  animation: msModalIn 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes msBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ms-backdrop-in {
+  animation: msBackdropIn 180ms ease-out both;
+}
+
+/* Animated geometric emblem stroke draw & subtle lock-ring breath */
+@keyframes msLogoDraw {
+  from {
+    stroke-dashoffset: 160;
+    opacity: 0.35;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.ms-logo-draw {
+  stroke-dasharray: 160;
+  animation: msLogoDraw 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes msLogoReticle {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+.ms-logo-reticle {
+  transform-origin: center;
+  animation: msLogoReticle 2.8s ease-in-out infinite;
+}
+
+/* Loading screen calibration sweep (compositor-only scaleX) */
+@keyframes msLoadingSweep {
+  0% {
+    transform: scaleX(0.06);
+    transform-origin: left center;
+  }
+  100% {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+}
+
+.ms-loading-bar {
+  animation: msLoadingSweep 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Low-health subtle alert pulse */
+@keyframes msLowHp {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.58;
+  }
+}
+
+.ms-low-hp {
+  animation: msLowHp 1s ease-in-out infinite;
+}
+
+/* Reduce motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
