@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  DEFAULT_UNLOCKED_WEAPONS,
   MATCH_DURATION_SEC,
   PLAYER_MAX_HEALTH,
   RESPAWN_DELAY_SEC,
   WEAPONS,
+  WEAPON_ORDER,
 } from '../config.ts';
 import { gameAudio, triggerHaptic } from '../audio.ts';
 import type {
@@ -21,6 +23,7 @@ import type {
   SkinId,
   Vec3,
   WeaponId,
+  WeaponSkinId,
 } from '../types.ts';
 import type { MotionAimController } from '../tracking/motionAim.ts';
 import { createARTargetRig, type ARTargetRig } from './arTargets.ts';
@@ -30,6 +33,8 @@ import {
   type FirstPersonViewmodel,
   type WeaponScreenBounds,
 } from './viewmodel.ts';
+import { configureWeaponAssetLoaders } from './weaponLoader.ts';
+import { WEAPON_ANIM_PROFILES } from './weaponModels.ts';
 
 export interface EngineCallbacks {
   onHudUpdate: (hud: HudSnapshot) => void;
@@ -122,6 +127,7 @@ interface ARRemoteActor {
   name: string;
   skin: SkinId;
   weapon: WeaponId;
+  weaponSkin: WeaponSkinId;
   avatar: RemoteAvatarHandle;
   health: number;
   maxHealth: number;
@@ -199,6 +205,8 @@ export class GameEngine {
   private localName = 'Striker';
   private localSkin: SkinId = 'cobalt';
   private localWeapon: WeaponId = 'pulse';
+  private localWeaponSkin: WeaponSkinId = 'black_steel';
+  private unlockedWeapons: WeaponId[] = [...DEFAULT_UNLOCKED_WEAPONS];
 
   // User-adjustable weapon framing offsets & virtual opponent distance (meters)
   private weaponOffsetX = 0;
@@ -285,12 +293,17 @@ export class GameEngine {
     callbacks: EngineCallbacks,
     initialSkin: SkinId,
     initialWeapon: WeaponId,
-    quality: GraphicsQuality
+    quality: GraphicsQuality,
+    initialWeaponSkin: WeaponSkinId = 'black_steel',
+    initialUnlockedWeapons: WeaponId[] = DEFAULT_UNLOCKED_WEAPONS
   ) {
     this.container = container;
     this.callbacks = callbacks;
     this.localSkin = initialSkin;
     this.localWeapon = initialWeapon;
+    this.localWeaponSkin = initialWeaponSkin;
+    this.unlockedWeapons = [...initialUnlockedWeapons];
+    this.ammo = WEAPONS[initialWeapon].magSize;
     this.graphicsQuality = quality;
     this.isSoftwareGl = detectSoftwareGl();
 
@@ -375,9 +388,12 @@ export class GameEngine {
     this.viewmodelCamera.position.set(0, 0, 0);
     this.viewmodelScene.add(this.viewmodelCamera);
 
+    configureWeaponAssetLoaders(this.renderer);
+
     const maxAniso =
       quality === 'LOW' ? 1 : quality === 'MEDIUM' ? Math.min(4, this.renderer.capabilities.getMaxAnisotropy?.() || 4) : this.renderer.capabilities.getMaxAnisotropy?.() || 4;
     this.viewmodel = createFirstPersonViewmodel(this.localWeapon, maxAniso, quality);
+    this.viewmodel.setWeaponSkin(this.localWeaponSkin);
     this.viewmodel.setFraming(this.weaponOffsetX, this.weaponOffsetY, this.weaponScale, width / height, this.weaponFov);
     this.viewmodelCamera.add(this.viewmodel.root);
     if (!this.isSoftwareGl) {
@@ -414,8 +430,10 @@ export class GameEngine {
       });
     this.boltMats = {
       pulse: makeSheath(WEAPONS.pulse.hex),
-      rapid: makeSheath(WEAPONS.rapid.hex),
-      precision: makeSheath(WEAPONS.precision.hex),
+      desert_eagle: makeSheath(WEAPONS.desert_eagle.hex),
+      woodpecker: makeSheath(WEAPONS.woodpecker.hex),
+      ump: makeSheath(WEAPONS.ump.hex),
+      m40: makeSheath(WEAPONS.m40.hex),
       bot: makeSheath(0xff5722),
     };
     for (let i = 0; i < 36; i++) {
@@ -570,14 +588,46 @@ export class GameEngine {
     this.targetDistance = THREE.MathUtils.clamp(meters, 5, 22);
   }
 
-  public setLocalProfile(name: string, skin: SkinId, weapon: WeaponId): void {
+  public setLocalProfile(
+    name: string,
+    skin: SkinId,
+    weapon: WeaponId,
+    weaponSkin?: WeaponSkinId,
+    unlockedWeapons?: WeaponId[]
+  ): void {
     this.localName = name;
     this.localSkin = skin;
     this.localWeapon = weapon;
+    if (weaponSkin) {
+      this.localWeaponSkin = weaponSkin;
+      this.viewmodel.setWeaponSkin(weaponSkin);
+    }
+    if (unlockedWeapons) {
+      this.unlockedWeapons = [...unlockedWeapons];
+    }
     this.viewmodel.setWeapon(weapon);
     if (!this.active) {
       this.ammo = WEAPONS[weapon].magSize;
     }
+  }
+
+  public setWeaponSkin(weaponSkin: WeaponSkinId): void {
+    this.localWeaponSkin = weaponSkin;
+    this.viewmodel.setWeaponSkin(weaponSkin);
+    this.emitHud();
+  }
+
+  public setUnlockedWeapons(unlocked: WeaponId[]): void {
+    this.unlockedWeapons = [...unlocked];
+    this.emitHud();
+  }
+
+  public inspectWeapon(): void {
+    if (!this.active || this.paused) return;
+    if (this.reloading || this.adsActive) return;
+    this.viewmodel.triggerInspect();
+    gameAudio.playInspect(this.localWeapon);
+    this.emitHud();
   }
 
   public setAds(active: boolean): void {
@@ -611,7 +661,8 @@ export class GameEngine {
   }
 
   public cycleWeapon(): WeaponId {
-    const order: WeaponId[] = ['pulse', 'rapid', 'precision'];
+    const owned = WEAPON_ORDER.filter((id) => this.unlockedWeapons.includes(id));
+    const order = owned.length > 0 ? owned : WEAPON_ORDER;
     const idx = order.indexOf(this.localWeapon);
     const next = order[(idx + 1) % order.length];
     this.selectWeapon(next);
@@ -619,6 +670,7 @@ export class GameEngine {
   }
 
   public selectWeapon(weapon: WeaponId): void {
+    if (!this.unlockedWeapons.includes(weapon)) return;
     if (this.localWeapon === weapon) return;
     this.localWeapon = weapon;
     this.viewmodel.setWeapon(weapon);
@@ -626,7 +678,7 @@ export class GameEngine {
     this.reloading = false;
     this.reloadTimer = 0;
     this.fireCooldown = 0.24; // Crisp brief switch delay matching lower/raise animation
-    gameAudio.playSwitch();
+    gameAudio.playSwitch(weapon);
     this.emitHud();
   }
 
@@ -679,6 +731,10 @@ export class GameEngine {
     if (me) {
       this.localSkin = me.skin;
       this.localWeapon = me.weapon;
+      if (me.weaponSkin) {
+        this.localWeaponSkin = me.weaponSkin;
+        this.viewmodel.setWeaponSkin(me.weaponSkin);
+      }
       this.viewmodel.setWeapon(me.weapon);
       this.ammo = WEAPONS[me.weapon].magSize;
       // Place local camera directly at authoritative shared virtual coordinate spawn
@@ -765,6 +821,7 @@ export class GameEngine {
         this.remoteActors.delete(p.id);
         actor = undefined;
       }
+      const desiredWeaponSkin: WeaponSkinId = p.weaponSkin || 'black_steel';
       if (!actor) {
         const avatar = createRemoteAvatar({
           id: p.id,
@@ -772,6 +829,7 @@ export class GameEngine {
           avatarId: desiredAvatar,
           skin: p.skin,
           weapon: p.weapon,
+          weaponSkin: desiredWeaponSkin,
           initialPos: p.pos,
           initialYaw: p.yaw,
           health: p.health,
@@ -786,6 +844,7 @@ export class GameEngine {
           name: p.name,
           skin: p.skin,
           weapon: p.weapon,
+          weaponSkin: desiredWeaponSkin,
           avatar,
           health: p.health,
           maxHealth: p.maxHealth,
@@ -796,10 +855,11 @@ export class GameEngine {
         actor.name = p.name;
         actor.skin = p.skin;
         actor.weapon = p.weapon;
+        actor.weaponSkin = desiredWeaponSkin;
         actor.health = p.health;
         actor.maxHealth = p.maxHealth;
         actor.alive = p.alive;
-        actor.avatar.setMeta(p.name, p.skin, p.health, p.maxHealth, p.alive, isOnline);
+        actor.avatar.setMeta(p.name, p.skin, p.health, p.maxHealth, p.alive, isOnline, desiredWeaponSkin);
       }
     });
     for (const [id, actor] of this.remoteActors.entries()) {
@@ -1073,7 +1133,7 @@ export class GameEngine {
     if (this.reloading || this.ammo >= def.magSize) return;
     this.reloading = true;
     this.reloadTimer = def.reloadMs / 1000;
-    gameAudio.playReload(def.reloadMs);
+    gameAudio.playReload(def.id, def.reloadMs);
     triggerHaptic(12, this.input.hapticsEnabled);
   }
 
@@ -1104,23 +1164,17 @@ export class GameEngine {
     this.ammo -= 1;
     this.fireCooldown = def.fireRateMs / 1000;
 
-    // Weapon kick + subtle camera recoil pitch upward (auto-recovers smoothly) + crosshair expansion
-    const recoilStrength = def.id === 'precision' ? 1.28 : def.id === 'rapid' ? 0.62 : 0.92;
-    this.viewmodel.triggerRecoil(recoilStrength);
-    this.cameraRecoilPitch = Math.min(
-      0.095,
-      this.cameraRecoilPitch + (def.id === 'precision' ? 0.038 : def.id === 'rapid' ? 0.011 : 0.019)
-    );
-    this.crosshairSpread = Math.min(
-      1,
-      this.crosshairSpread + (def.id === 'precision' ? 0.68 : def.id === 'rapid' ? 0.34 : 0.44)
-    );
+    // Per-weapon recoil kick, camera pitch climb, reticle bloom & haptics
+    const anim = WEAPON_ANIM_PROFILES[def.id];
+    this.viewmodel.triggerRecoil(anim.recoilPitchMult);
+    this.cameraRecoilPitch = Math.min(0.11, this.cameraRecoilPitch + anim.cameraRecoilPitch);
+    this.crosshairSpread = Math.min(1, this.crosshairSpread + anim.crosshairSpreadKick);
     if (this.input.screenShakeEnabled && !this.input.reducedMotion) {
-      this.screenShake = Math.min(0.24, this.screenShake + (def.id === 'precision' ? 0.095 : def.id === 'rapid' ? 0.025 : 0.042));
+      this.screenShake = Math.min(0.28, this.screenShake + anim.screenShake);
     }
 
     gameAudio.playShot(def.id);
-    triggerHaptic(def.id === 'precision' ? 34 : def.id === 'rapid' ? 13 : 21, this.input.hapticsEnabled);
+    triggerHaptic(anim.hapticMs, this.input.hapticsEnabled);
 
     _raycaster.setFromCamera(_ndcCenter, this.camera);
     const camOrigin = _raycaster.ray.origin;
@@ -1238,7 +1292,16 @@ export class GameEngine {
     bolt.life = 0;
     bolt.maxLife = weapon === 'bot' ? 1.15 : 0.68;
     bolt.sheath.material = this.boltMats[weapon];
-    const lenScale = weapon === 'precision' ? 1.65 : weapon === 'rapid' ? 0.92 : 1.15;
+    const lenScale =
+      weapon === 'm40'
+        ? 1.75
+        : weapon === 'woodpecker'
+          ? 1.45
+          : weapon === 'ump'
+            ? 0.9
+            : weapon === 'desert_eagle'
+              ? 1.05
+              : 1.15;
     bolt.group.scale.set(1, 1, lenScale);
     bolt.group.position.copy(origin);
     _lookAtPt.copy(origin).add(dir);
@@ -1437,7 +1500,7 @@ export class GameEngine {
     this.adsBlend = THREE.MathUtils.damp(this.adsBlend, effectiveAds, 14, dt);
     this.sprintBlend = THREE.MathUtils.damp(this.sprintBlend, effectiveSprint, 10, dt);
 
-    const adsTargetFov = this.localWeapon === 'precision' ? 40 : 48;
+    const adsTargetFov = def.adsFov;
     const desiredWorldFov =
       THREE.MathUtils.lerp(64, adsTargetFov, this.adsBlend) + this.sprintBlend * 4;
     if (Math.abs(this.camera.fov - desiredWorldFov) > 0.05) {
@@ -1778,6 +1841,9 @@ export class GameEngine {
       reloading: this.reloading,
       reloadProgress: this.reloading ? 1 - this.reloadTimer / (def.reloadMs / 1000) : 0,
       weapon: this.localWeapon,
+      weaponSkin: this.localWeaponSkin,
+      unlockedWeapons: [...this.unlockedWeapons],
+      inspecting: this.viewmodel.isInspecting(),
       timeRemaining: Math.ceil(this.timeRemaining),
       connectedPlayers: this.connectedPlayers,
       shotsFired: this.shotsFired,

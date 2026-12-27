@@ -11,9 +11,11 @@ import {
   Gift,
   HelpCircle,
   Info,
+  Lock,
   LogIn,
   Play,
   Plus,
+  RotateCw,
   Settings,
   Shield,
   Sliders,
@@ -26,7 +28,17 @@ import {
   X,
 } from 'lucide-react';
 import arModePreview from '../assets/images/ar_mode_preview_1798364328550.jpg';
-import { AVATAR_ORDER, AVATARS, MAX_ROOM_PLAYERS, SKIN_ORDER, SKINS, WEAPON_ORDER, WEAPONS } from '../config.ts';
+import {
+  AVATAR_ORDER,
+  AVATARS,
+  MAX_ROOM_PLAYERS,
+  SKIN_ORDER,
+  SKINS,
+  WEAPON_ORDER,
+  WEAPON_SKIN_ORDER,
+  WEAPON_SKINS,
+  WEAPONS,
+} from '../config.ts';
 import { EXPECTED_GLB_PATHS, OPERATOR_MEDIA, type LobbyAssetReport } from '../game/lobbyAssets.ts';
 import { canClaimDailyReward, getPlayerLevel } from '../services/storage.ts';
 import type { MotionSensorState } from '../tracking/motionAim.ts';
@@ -40,6 +52,7 @@ import type {
   SettingsState,
   SkinId,
   WeaponId,
+  WeaponSkinId,
 } from '../types.ts';
 import { LobbyStage3D } from './LobbyStage3D.tsx';
 import { TitleLogo } from './TitleLogo.tsx';
@@ -48,8 +61,8 @@ export type LobbyTab = 'play' | 'team' | 'armory' | 'missions' | 'settings';
 
 const PRACTICE_BOTS = [
   { id: 'bot-1', name: 'AEGIS-01', weapon: 'pulse' as WeaponId, role: 'Training Bot' },
-  { id: 'bot-2', name: 'SENTINEL-04', weapon: 'rapid' as WeaponId, role: 'Training Bot' },
-  { id: 'bot-3', name: 'STRIKER-07', weapon: 'precision' as WeaponId, role: 'Training Bot' },
+  { id: 'bot-2', name: 'SENTINEL-04', weapon: 'ump' as WeaponId, role: 'Training Bot' },
+  { id: 'bot-3', name: 'STRIKER-07', weapon: 'm40' as WeaponId, role: 'Training Bot' },
 ];
 
 type LayoutMode = 'mobile-portrait' | 'mobile-landscape' | 'desktop';
@@ -80,6 +93,8 @@ interface LobbyShellProps {
   onSelectAvatar: (avatar: AvatarId) => void;
   onSelectSkin: (skin: SkinId) => void;
   onSelectWeapon: (weapon: WeaponId) => void;
+  onSelectWeaponSkin: (weaponSkin: WeaponSkinId) => void;
+  onUnlockWeapon: (weapon: WeaponId) => void;
   onUpdateSettings: (patch: Partial<SettingsState>) => void;
   onToggleSound: () => void;
   onStartPractice: () => void;
@@ -116,6 +131,8 @@ export function LobbyShell({
   onSelectAvatar,
   onSelectSkin,
   onSelectWeapon,
+  onSelectWeaponSkin,
+  onUnlockWeapon,
   onUpdateSettings,
   onToggleSound,
   onStartPractice,
@@ -138,6 +155,7 @@ export function LobbyShell({
   const [notifOpen, setNotifOpen] = useState(false);
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [inspectSeq, setInspectSeq] = useState(0);
   const [assetReport, setAssetReport] = useState<LobbyAssetReport>({
     characterState: 'missing_glb',
     weaponState: 'missing_glb',
@@ -163,6 +181,7 @@ export function LobbyShell({
   const lvl = useMemo(() => getPlayerLevel(profile.xp), [profile.xp]);
   const dailyAvailable = canClaimDailyReward(profile);
   const selectedWeaponDef = WEAPONS[profile.weapon];
+  const selectedWeaponSkinDef = WEAPON_SKINS[profile.weaponSkin];
   const selectedSkinDef = SKINS[profile.skin];
   const selectedAvatarDef = AVATARS[profile.avatar];
   const profileThumb = OPERATOR_MEDIA[profile.avatar].portraitThumb;
@@ -734,47 +753,74 @@ export function LobbyShell({
     if (tab === 'armory') {
       return (
         <div className="space-y-3 text-xs">
-          <div className="flex items-center justify-between p-2.5 rounded-sm bg-white/[0.04] border border-white/10">
+          <div className="flex items-center justify-between gap-2 p-2.5 rounded-sm bg-white/[0.04] border border-white/10">
             <div>
               <div className="text-[10px] text-zinc-400 uppercase tracking-wider">Daily Supply</div>
               <div className="font-mono-num text-sm font-bold text-orange-400">+100 CR</div>
             </div>
-            <button
-              type="button"
-              disabled={!dailyAvailable}
-              onClick={onClaimDaily}
-              className="ms-btn min-h-[36px] px-3 rounded-sm bg-orange-500 hover:bg-orange-400 disabled:bg-white/8 disabled:text-zinc-500 text-white text-[11px] font-bold flex items-center gap-1"
-            >
-              <Gift className="w-3.5 h-3.5" />
-              {dailyAvailable ? 'Claim' : 'Claimed'}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setInspectSeq((n) => n + 1)}
+                className="ms-btn min-h-[36px] px-2.5 rounded-sm bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-zinc-200 text-[11px] font-semibold flex items-center gap-1"
+                title="Trigger 3D weapon inspection animation"
+              >
+                <RotateCw className="w-3.5 h-3.5 text-orange-400" />
+                Inspect
+              </button>
+              <button
+                type="button"
+                disabled={!dailyAvailable}
+                onClick={onClaimDaily}
+                className="ms-btn min-h-[36px] px-3 rounded-sm bg-orange-500 hover:bg-orange-400 disabled:bg-white/8 disabled:text-zinc-500 text-white text-[11px] font-bold flex items-center gap-1"
+              >
+                <Gift className="w-3.5 h-3.5" />
+                {dailyAvailable ? 'Claim' : 'Claimed'}
+              </button>
+            </div>
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[11px] text-zinc-400">Primary Weapon</div>
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span>Primary Weapon</span>
+              <span className="font-mono-num text-[10px] text-zinc-500">{WEAPON_ORDER.length} Models</span>
+            </div>
             {WEAPON_ORDER.map((w) => {
               const def = WEAPONS[w];
+              const unlocked = profile.unlockedWeapons.includes(w) || def.unlockCost === 0;
               const active = profile.weapon === w;
               return (
                 <button
                   key={w}
                   type="button"
-                  onClick={() => onSelectWeapon(w)}
+                  onClick={() => (unlocked ? onSelectWeapon(w) : onUnlockWeapon(w))}
                   className={`ms-btn w-full text-left p-2.5 rounded-sm border ${
                     active
                       ? 'bg-orange-500/15 border-orange-500/70'
-                      : 'bg-white/[0.03] border-white/10 hover:border-white/25'
+                      : unlocked
+                        ? 'bg-white/[0.03] border-white/10 hover:border-white/25'
+                        : 'bg-white/[0.02] border-amber-500/25 hover:border-amber-400/55'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-display font-bold uppercase tracking-[0.06em] text-sm text-white">
-                      {def.name}
-                    </span>
-                    <span className={`text-[10px] font-semibold ${active ? 'text-orange-400' : 'text-zinc-500'}`}>
-                      {active ? 'Equipped' : 'Equip'}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-display font-bold uppercase tracking-[0.06em] text-sm text-white block truncate">
+                        {def.name}
+                      </span>
+                      <span className="text-[10px] text-zinc-500 block leading-none mt-0.5">{def.category}</span>
+                    </div>
+                    {!unlocked ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-mono-num font-bold text-amber-300 whitespace-nowrap">
+                        <Lock className="w-3 h-3" />
+                        Unlock {def.unlockCost} CR
+                      </span>
+                    ) : (
+                      <span className={`text-[10px] font-semibold whitespace-nowrap ${active ? 'text-orange-400' : 'text-zinc-500'}`}>
+                        {active ? 'Equipped' : 'Equip'}
+                      </span>
+                    )}
                   </div>
-                  <div className="mt-1 grid grid-cols-3 gap-1 font-mono-num text-[10px] text-zinc-400">
+                  <div className="mt-1.5 grid grid-cols-3 gap-1 font-mono-num text-[10px] text-zinc-400">
                     <span>DMG {def.damage}</span>
                     <span>MAG {def.magSize}</span>
                     <span>{Math.round(60000 / def.fireRateMs)} RPM</span>
@@ -785,10 +831,41 @@ export function LobbyShell({
           </div>
 
           <div className="space-y-2 pt-2 border-t border-white/10">
-            <StatBar label="Damage" value={selectedWeaponDef.damage} max={50} />
-            <StatBar label="Fire Rate" value={Math.round(60000 / selectedWeaponDef.fireRateMs)} max={500} />
+            <StatBar label="Damage" value={selectedWeaponDef.damage} max={80} />
+            <StatBar label="Fire Rate" value={Math.round(60000 / selectedWeaponDef.fireRateMs)} max={520} />
             <StatBar label="Magazine" value={selectedWeaponDef.magSize} max={30} />
-            <StatBar label="Range" value={selectedWeaponDef.range} max={120} />
+            <StatBar label="Range" value={selectedWeaponDef.range} max={135} />
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span>Weapon Finish</span>
+              <span className="text-[10px] text-orange-400 font-medium">{selectedWeaponSkinDef.finishLabel}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {WEAPON_SKIN_ORDER.map((ws) => {
+                const def = WEAPON_SKINS[ws];
+                const active = profile.weaponSkin === ws;
+                return (
+                  <button
+                    key={ws}
+                    type="button"
+                    onClick={() => onSelectWeaponSkin(ws)}
+                    className={`ms-btn min-h-[38px] flex items-center gap-2 px-2 py-1.5 rounded-sm border text-left ${
+                      active
+                        ? 'bg-orange-500/12 border-orange-500/75 text-white'
+                        : 'bg-white/[0.02] border-white/10 hover:border-white/25 text-zinc-300'
+                    }`}
+                  >
+                    <span className="flex shrink-0 border border-white/20 rounded-xs overflow-hidden">
+                      <span className="w-2.5 h-3.5" style={{ backgroundColor: def.swatchPrimary }} />
+                      <span className="w-1.5 h-3.5" style={{ backgroundColor: def.swatchSecondary }} />
+                    </span>
+                    <span className="text-[11px] font-medium truncate">{def.name}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="space-y-2 pt-2 border-t border-white/10">
@@ -823,7 +900,7 @@ export function LobbyShell({
             title="Weapon GLB Asset"
             state={assetReport.weaponState}
             expectedPath={assetReport.expectedWeaponPath}
-            note="Showing interactive procedural PBR turntable until a rigged .glb weapon file is bundled."
+            note="GLB Missing · Procedural PBR weapon & finish turntable active until a rigged .glb file is bundled."
           />
         </div>
       );
@@ -1156,6 +1233,8 @@ export function LobbyShell({
         avatar={profile.avatar}
         skin={profile.skin}
         weapon={profile.weapon}
+        weaponSkin={profile.weaponSkin}
+        inspectTrigger={inspectSeq}
         reducedMotion={settings.reducedMotion}
         onAssetStatus={setAssetReport}
       />
@@ -1291,7 +1370,9 @@ export function LobbyShell({
             ) : (
               <div className="text-center pt-1">
                 <span className="px-2.5 py-1 rounded-sm bg-[#090a0d]/82 border border-white/12 font-display font-bold uppercase tracking-[0.12em] text-sm text-white">
-                  {activeTab === 'armory' ? selectedWeaponDef.name : `${selectedAvatarDef.name} · ${panelTitle}`}
+                  {activeTab === 'armory'
+                    ? `${selectedWeaponDef.name} · ${selectedWeaponSkinDef.name}`
+                    : `${selectedAvatarDef.name} · ${panelTitle}`}
                 </span>
               </div>
             )}
@@ -1547,7 +1628,7 @@ export function LobbyShell({
                 </div>
                 <div className="text-[11px] text-zinc-300 mt-0.5">
                   {activeTab === 'armory'
-                    ? `DMG ${selectedWeaponDef.damage} · MAG ${selectedWeaponDef.magSize} · Drag to inspect`
+                    ? `${selectedWeaponSkinDef.name} · DMG ${selectedWeaponDef.damage} · MAG ${selectedWeaponDef.magSize} · Drag or Inspect`
                     : `${selectedAvatarDef.role} · ${selectedSkinDef.name} · ${selectedWeaponDef.shortName}`}
                 </div>
               </div>
@@ -1795,11 +1876,11 @@ export function LobbyShell({
                 <div className="flex items-center justify-center gap-2 text-xs text-zinc-300">
                   <span>
                     {activeTab === 'armory'
-                      ? `DMG ${selectedWeaponDef.damage} · MAG ${selectedWeaponDef.magSize}`
+                      ? `${selectedWeaponSkinDef.name} · DMG ${selectedWeaponDef.damage} · MAG ${selectedWeaponDef.magSize}`
                       : selectedAvatarDef.role}
                   </span>
                   <span className="text-white/30">·</span>
-                  <span>{activeTab === 'armory' ? 'Drag to inspect' : selectedSkinDef.name}</span>
+                  <span>{activeTab === 'armory' ? 'Drag or Inspect' : selectedSkinDef.name}</span>
                   {activeTab !== 'armory' && (
                     <>
                       <span className="text-white/30">·</span>

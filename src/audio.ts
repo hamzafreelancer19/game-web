@@ -125,44 +125,99 @@ class GameAudio {
   }
 
   /** Metallic receiver click-clack when swapping weapons */
-  public playSwitch(): void {
+  public playSwitch(weapon: WeaponId = 'pulse'): void {
     const a = this.getOut();
     if (!a) return;
     const { ctx } = a;
     const target = this.sfxGain || a.out;
     const now = ctx.currentTime;
+    const isHeavy = weapon === 'm40' || weapon === 'woodpecker';
+    const isPistol = weapon === 'desert_eagle';
+    const bpBase = isPistol ? 2200 : isHeavy ? 1250 : 1650;
     if (this.noiseBuffer) {
       const n = ctx.createBufferSource();
       n.buffer = this.noiseBuffer;
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(1650, now);
-      bp.frequency.exponentialRampToValueAtTime(2950, now + 0.07);
+      bp.frequency.setValueAtTime(bpBase, now);
+      bp.frequency.exponentialRampToValueAtTime(bpBase * 1.65, now + 0.075);
       bp.Q.value = 2.2;
       const ng = ctx.createGain();
-      ng.gain.setValueAtTime(0.18, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      ng.gain.setValueAtTime(isHeavy ? 0.21 : 0.17, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
       n.connect(bp).connect(ng).connect(target);
       n.start(now);
-      n.stop(now + 0.09);
+      n.stop(now + 0.095);
     }
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(340, now + 0.05);
-    osc.frequency.exponentialRampToValueAtTime(180, now + 0.11);
-    g.gain.setValueAtTime(0.12, now + 0.05);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.frequency.setValueAtTime(isPistol ? 480 : isHeavy ? 250 : 340, now + 0.045);
+    osc.frequency.exponentialRampToValueAtTime(isPistol ? 240 : isHeavy ? 120 : 180, now + 0.115);
+    g.gain.setValueAtTime(0.12, now + 0.045);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
     osc.connect(g).connect(target);
-    osc.start(now + 0.05);
-    osc.stop(now + 0.13);
+    osc.start(now + 0.045);
+    osc.stop(now + 0.135);
+  }
+
+  /** Tactile glove slide and mechanical action check during weapon inspection */
+  public playInspect(weapon: WeaponId): void {
+    const a = this.getOut();
+    if (!a) return;
+    const { ctx } = a;
+    const target = this.sfxGain || a.out;
+    const now = ctx.currentTime;
+
+    const mechTap = (offset: number, fStart: number, fEnd: number, gainAmt: number) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(fStart, t);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, t + 0.045);
+      g.gain.setValueAtTime(gainAmt, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+      osc.connect(g).connect(target);
+      osc.start(t);
+      osc.stop(t + 0.06);
+    };
+
+    // Subtle fabric glove rustle at start
+    if (this.noiseBuffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'bandpass';
+      lp.frequency.setValueAtTime(920, now);
+      lp.Q.value = 1.1;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.075, now + 0.14);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      n.connect(lp).connect(ng).connect(target);
+      n.start(now);
+      n.stop(now + 0.36);
+    }
+
+    if (weapon === 'm40') {
+      mechTap(0.75, 580, 920, 0.1);
+      mechTap(1.08, 420, 260, 0.09);
+      mechTap(1.42, 760, 480, 0.12);
+    } else if (weapon === 'desert_eagle') {
+      mechTap(0.7, 940, 620, 0.1);
+      mechTap(1.05, 1180, 740, 0.11);
+    } else {
+      mechTap(0.75, 720, 480, 0.09);
+      mechTap(1.25, 960, 580, 0.1);
+    }
   }
 
   /**
-   * Layered original procedural sci-fi tactical rifle audio:
-   * 1. Mechanical transient crack (filtered noise burst)
-   * 2. Low punch body (fast sine/triangle pitch drop)
-   * 3. Distinct harmonic energy signature per weapon class
+   * Layered original weapon synthesis per firearm class:
+   * 1. Mechanical/ballistic noise crack
+   * 2. Low punch body (barrel concussion)
+   * 3. Distinct action resonance (plus delayed bolt-action cycle for M40)
    */
   public playShot(weapon: WeaponId): void {
     const a = this.getOut();
@@ -170,68 +225,120 @@ class GameAudio {
     const { ctx } = a;
     const out = this.sfxGain || a.out;
     const now = ctx.currentTime;
-    // Slight organic pitch randomization so rapid fire sounds alive, never robotic
     const jitter = 0.96 + Math.random() * 0.08;
 
-    // Layer 1: Crisp mechanical noise transient
+    // Layer 1: Ballistic crack transient
     if (this.noiseBuffer) {
       const noise = ctx.createBufferSource();
       noise.buffer = this.noiseBuffer;
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
       const ng = ctx.createGain();
-      if (weapon === 'pulse') {
+      if (weapon === 'desert_eagle') {
+        bp.frequency.setValueAtTime(1850 * jitter, now);
+        bp.Q.value = 0.95;
+        ng.gain.setValueAtTime(0.46, now);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      } else if (weapon === 'woodpecker') {
+        bp.frequency.setValueAtTime(2450 * jitter, now);
+        bp.Q.value = 1.15;
+        ng.gain.setValueAtTime(0.42, now);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
+      } else if (weapon === 'ump') {
+        bp.frequency.setValueAtTime(2650 * jitter, now);
+        bp.Q.value = 1.85;
+        ng.gain.setValueAtTime(0.25, now);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.052);
+      } else if (weapon === 'm40') {
+        bp.frequency.setValueAtTime(1450 * jitter, now);
+        bp.Q.value = 0.85;
+        ng.gain.setValueAtTime(0.52, now);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      } else {
+        // pulse
         bp.frequency.setValueAtTime(2100 * jitter, now);
         bp.Q.value = 1.4;
         ng.gain.setValueAtTime(0.32, now);
-        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-      } else if (weapon === 'rapid') {
-        bp.frequency.setValueAtTime(2900 * jitter, now);
-        bp.Q.value = 1.8;
-        ng.gain.setValueAtTime(0.24, now);
-        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
-      } else {
-        bp.frequency.setValueAtTime(1600 * jitter, now);
-        bp.Q.value = 1.0;
-        ng.gain.setValueAtTime(0.42, now);
-        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
       }
       noise.connect(bp).connect(ng).connect(out);
       noise.start(now);
-      noise.stop(now + 0.16);
+      noise.stop(now + 0.24);
     }
 
-    // Layer 2: Punchy sub-thump body
+    // Layer 2: Punchy barrel concussion body
     const sub = ctx.createOscillator();
     const sg = ctx.createGain();
     sub.type = 'sine';
-    if (weapon === 'pulse') {
+    if (weapon === 'desert_eagle') {
+      sub.frequency.setValueAtTime(160 * jitter, now);
+      sub.frequency.exponentialRampToValueAtTime(34, now + 0.18);
+      sg.gain.setValueAtTime(0.52, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    } else if (weapon === 'woodpecker') {
+      sub.frequency.setValueAtTime(195 * jitter, now);
+      sub.frequency.exponentialRampToValueAtTime(40, now + 0.16);
+      sg.gain.setValueAtTime(0.45, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    } else if (weapon === 'ump') {
+      sub.frequency.setValueAtTime(235 * jitter, now);
+      sub.frequency.exponentialRampToValueAtTime(64, now + 0.068);
+      sg.gain.setValueAtTime(0.28, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.078);
+    } else if (weapon === 'm40') {
+      sub.frequency.setValueAtTime(148 * jitter, now);
+      sub.frequency.exponentialRampToValueAtTime(28, now + 0.28);
+      sg.gain.setValueAtTime(0.58, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    } else {
       sub.frequency.setValueAtTime(210 * jitter, now);
       sub.frequency.exponentialRampToValueAtTime(48, now + 0.11);
       sg.gain.setValueAtTime(0.38, now);
       sg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-    } else if (weapon === 'rapid') {
-      sub.frequency.setValueAtTime(240 * jitter, now);
-      sub.frequency.exponentialRampToValueAtTime(62, now + 0.065);
-      sg.gain.setValueAtTime(0.26, now);
-      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-    } else {
-      sub.frequency.setValueAtTime(175 * jitter, now);
-      sub.frequency.exponentialRampToValueAtTime(34, now + 0.24);
-      sg.gain.setValueAtTime(0.5, now);
-      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
     }
     sub.connect(sg).connect(out);
     sub.start(now);
-    sub.stop(now + 0.29);
+    sub.stop(now + 0.34);
 
-    // Layer 3: Tactical energy coil harmonic sweep
+    // Layer 3: Signature mechanical / coil transient
     const coil = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const cg = ctx.createGain();
     filter.type = 'lowpass';
 
-    if (weapon === 'pulse') {
+    if (weapon === 'desert_eagle') {
+      coil.type = 'sawtooth';
+      coil.frequency.setValueAtTime(920 * jitter, now);
+      coil.frequency.exponentialRampToValueAtTime(125, now + 0.16);
+      filter.frequency.setValueAtTime(3400, now);
+      filter.frequency.exponentialRampToValueAtTime(520, now + 0.16);
+      cg.gain.setValueAtTime(0.21, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    } else if (weapon === 'woodpecker') {
+      coil.type = 'sawtooth';
+      coil.frequency.setValueAtTime(1180 * jitter, now);
+      coil.frequency.exponentialRampToValueAtTime(110, now + 0.2);
+      filter.frequency.setValueAtTime(3800, now);
+      filter.frequency.exponentialRampToValueAtTime(480, now + 0.2);
+      cg.gain.setValueAtTime(0.22, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    } else if (weapon === 'ump') {
+      coil.type = 'triangle';
+      coil.frequency.setValueAtTime(860 * jitter, now);
+      coil.frequency.exponentialRampToValueAtTime(210, now + 0.065);
+      filter.frequency.setValueAtTime(2800, now);
+      filter.frequency.exponentialRampToValueAtTime(760, now + 0.065);
+      cg.gain.setValueAtTime(0.15, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
+    } else if (weapon === 'm40') {
+      coil.type = 'sawtooth';
+      coil.frequency.setValueAtTime(1380 * jitter, now);
+      coil.frequency.exponentialRampToValueAtTime(76, now + 0.34);
+      filter.frequency.setValueAtTime(4400, now);
+      filter.frequency.exponentialRampToValueAtTime(380, now + 0.34);
+      cg.gain.setValueAtTime(0.25, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    } else {
       coil.type = 'sawtooth';
       coil.frequency.setValueAtTime(720 * jitter, now);
       coil.frequency.exponentialRampToValueAtTime(145, now + 0.12);
@@ -239,28 +346,31 @@ class GameAudio {
       filter.frequency.exponentialRampToValueAtTime(540, now + 0.12);
       cg.gain.setValueAtTime(0.18, now);
       cg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-    } else if (weapon === 'rapid') {
-      coil.type = 'triangle';
-      coil.frequency.setValueAtTime(980 * jitter, now);
-      coil.frequency.exponentialRampToValueAtTime(220, now + 0.068);
-      filter.frequency.setValueAtTime(3100, now);
-      filter.frequency.exponentialRampToValueAtTime(780, now + 0.068);
-      cg.gain.setValueAtTime(0.16, now);
-      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-    } else {
-      // LR-4 Rail DMR metallic whip + deep harmonic tail
-      coil.type = 'sawtooth';
-      coil.frequency.setValueAtTime(1320 * jitter, now);
-      coil.frequency.exponentialRampToValueAtTime(92, now + 0.28);
-      filter.frequency.setValueAtTime(4200, now);
-      filter.frequency.exponentialRampToValueAtTime(420, now + 0.28);
-      cg.gain.setValueAtTime(0.24, now);
-      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     }
 
     coil.connect(filter).connect(cg).connect(out);
     coil.start(now);
-    coil.stop(now + 0.32);
+    coil.stop(now + 0.38);
+
+    // M40A5 post-shot bolt lift + pull + lock foley cadence
+    if (weapon === 'm40') {
+      const boltClick = (offset: number, fStart: number, fEnd: number, gainAmt: number) => {
+        const t = now + offset;
+        const bOsc = ctx.createOscillator();
+        const bGain = ctx.createGain();
+        bOsc.type = 'triangle';
+        bOsc.frequency.setValueAtTime(fStart, t);
+        bOsc.frequency.exponentialRampToValueAtTime(fEnd, t + 0.048);
+        bGain.gain.setValueAtTime(gainAmt, t);
+        bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+        bOsc.connect(bGain).connect(out);
+        bOsc.start(t);
+        bOsc.stop(t + 0.06);
+      };
+      boltClick(0.36, 720, 1080, 0.11); // bolt lift
+      boltClick(0.54, 980, 560, 0.13);  // pull back & brass eject
+      boltClick(0.78, 640, 390, 0.14);  // push forward & lock down
+    }
   }
 
   /** Dry-fire metallic click when pressing fire with an empty magazine */
@@ -329,15 +439,21 @@ class GameAudio {
   }
 
   /**
-   * 3-stage tactical reload foley synced roughly to the weapon's reload animation:
-   * 1) Mag latch release  2) Fresh cell lock-in clack  3) Charging-handle rack snap
+   * Weapon-specific multi-stage reload foley synced to each weapon's animation:
+   * - pistol slide-lock (Desert Eagle)
+   * - HK slap (UMP-45)
+   * - DMR rock-in (Woodpecker)
+   * - Bolt-action magazine + action check (M40)
+   * - Modular cell swap (SR-07)
    */
-  public playReload(durationMs = 1350): void {
+  public playReload(weaponOrDuration: WeaponId | number = 'pulse', durationMs = 1350): void {
     const a = this.getOut();
     if (!a) return;
     const { ctx, sfx } = a;
     const now = ctx.currentTime;
-    const dur = Math.max(0.7, durationMs / 1000);
+    const weapon: WeaponId = typeof weaponOrDuration === 'string' ? weaponOrDuration : 'pulse';
+    const ms = typeof weaponOrDuration === 'number' ? weaponOrDuration : durationMs;
+    const dur = Math.max(0.7, ms / 1000);
 
     const mechClick = (offsetSec: number, freqStart: number, freqEnd: number, gainAmt: number, len = 0.055) => {
       const t = now + offsetSec;
@@ -368,13 +484,29 @@ class GameAudio {
       }
     };
 
-    // Stage 1: Mag release click (18%)
-    mechClick(dur * 0.16, 480, 260, 0.14, 0.05);
-    // Stage 2: Fresh energy cell slide & solid seat clack (58%)
-    mechClick(dur * 0.56, 360, 690, 0.18, 0.07);
-    // Stage 3: Charging handle pull & crisp spring-return snap (78% & 86%)
-    mechClick(dur * 0.76, 820, 540, 0.14, 0.045);
-    mechClick(dur * 0.85, 1180, 420, 0.2, 0.06);
+    if (weapon === 'desert_eagle') {
+      mechClick(dur * 0.14, 620, 340, 0.14, 0.04); // mag catch click
+      mechClick(dur * 0.52, 460, 820, 0.19, 0.055); // grip heel mag slam
+      mechClick(dur * 0.8, 1280, 520, 0.22, 0.05); // heavy steel slide release snap
+    } else if (weapon === 'ump') {
+      mechClick(dur * 0.16, 520, 290, 0.13, 0.045); // paddle mag release
+      mechClick(dur * 0.54, 410, 740, 0.18, 0.06); // stick mag seat
+      mechClick(dur * 0.78, 1340, 480, 0.24, 0.065); // HK slap charging handle!
+    } else if (weapon === 'm40') {
+      mechClick(dur * 0.12, 410, 240, 0.14, 0.06); // floorplate box eject
+      mechClick(dur * 0.48, 340, 620, 0.19, 0.075); // crisp steel mag lock
+      mechClick(dur * 0.72, 760, 1080, 0.13, 0.05); // bolt handle lift/pull
+      mechClick(dur * 0.88, 920, 420, 0.18, 0.065); // chamber round & bolt lock
+    } else if (weapon === 'woodpecker') {
+      mechClick(dur * 0.15, 450, 250, 0.14, 0.055);
+      mechClick(dur * 0.52, 370, 710, 0.2, 0.07);
+      mechClick(dur * 0.8, 1060, 460, 0.21, 0.06);
+    } else {
+      mechClick(dur * 0.16, 480, 260, 0.14, 0.05);
+      mechClick(dur * 0.56, 360, 690, 0.18, 0.07);
+      mechClick(dur * 0.76, 820, 540, 0.14, 0.045);
+      mechClick(dur * 0.85, 1180, 420, 0.2, 0.06);
+    }
   }
 
   public playJump(): void {

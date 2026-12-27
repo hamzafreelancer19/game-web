@@ -4,6 +4,7 @@ export interface ControlsCallbacks {
   onAimDelta: (dx: number, dy: number) => void;
   onSelectWeapon: (weapon: WeaponId) => void;
   onCycleWeapon?: () => void;
+  onInspect?: () => void;
   onToggleAds?: () => void;
   onAdsHold?: (active: boolean) => void;
   onToggleSprint?: () => void;
@@ -115,11 +116,14 @@ export class InputController {
       if (e.code === 'Space') this.jumpQueued = true;
       if (e.code === 'KeyR') this.reloadQueued = true;
       if (e.code === 'KeyQ') this.callbacks.onCycleWeapon?.();
+      if (e.code === 'KeyI') this.callbacks.onInspect?.();
       if (e.code === 'KeyE') this.callbacks.onToggleAds?.();
       if (e.code === 'KeyF') this.callbacks.onToggleSprint?.();
       if (e.code === 'Digit1') this.callbacks.onSelectWeapon('pulse');
-      if (e.code === 'Digit2') this.callbacks.onSelectWeapon('rapid');
-      if (e.code === 'Digit3') this.callbacks.onSelectWeapon('precision');
+      if (e.code === 'Digit2') this.callbacks.onSelectWeapon('desert_eagle');
+      if (e.code === 'Digit3') this.callbacks.onSelectWeapon('woodpecker');
+      if (e.code === 'Digit4') this.callbacks.onSelectWeapon('ump');
+      if (e.code === 'Digit5') this.callbacks.onSelectWeapon('m40');
     }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       this.shiftSprintHeld = true;

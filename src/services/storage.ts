@@ -1,5 +1,15 @@
-import { AVATAR_ORDER, DEFAULT_SETTINGS, SKIN_ORDER, WEAPON_ORDER, sanitizeName } from '../config.ts';
-import type { AvatarId, PlayerProfile, SettingsState, SkinId, WeaponId } from '../types.ts';
+import {
+  AVATAR_ORDER,
+  DEFAULT_SETTINGS,
+  DEFAULT_UNLOCKED_WEAPONS,
+  SKIN_ORDER,
+  WEAPONS,
+  WEAPON_ORDER,
+  WEAPON_SKIN_ORDER,
+  migrateWeaponId,
+  sanitizeName,
+} from '../config.ts';
+import type { AvatarId, PlayerProfile, SettingsState, SkinId, WeaponId, WeaponSkinId } from '../types.ts';
 
 const SETTINGS_KEY = 'motion_strike_settings_v1';
 const PROFILE_KEY = 'motion_strike_profile_v1';
@@ -9,9 +19,11 @@ const DEFAULT_PROFILE: PlayerProfile = {
   avatar: 'male_vanguard',
   skin: 'cobalt',
   weapon: 'pulse',
+  weaponSkin: 'black_steel',
   coins: 250,
   lastDailyClaim: null,
   unlockedSkins: [...SKIN_ORDER],
+  unlockedWeapons: [...DEFAULT_UNLOCKED_WEAPONS],
   xp: 180,
   matchesPlayed: 0,
   totalScore: 0,
@@ -85,16 +97,26 @@ export function loadProfile(): PlayerProfile {
     if (!raw) return { ...DEFAULT_PROFILE };
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
     const skin = SKIN_ORDER.includes(parsed.skin as SkinId) ? (parsed.skin as SkinId) : 'cobalt';
-    const weapon = WEAPON_ORDER.includes(parsed.weapon as WeaponId) ? (parsed.weapon as WeaponId) : 'pulse';
+    const unlockedWeaponsRaw = Array.isArray(parsed.unlockedWeapons)
+      ? parsed.unlockedWeapons.map((w) => migrateWeaponId(w)).filter((w) => WEAPON_ORDER.includes(w))
+      : [];
+    const unlockedWeapons: WeaponId[] = [...new Set<WeaponId>([...DEFAULT_UNLOCKED_WEAPONS, ...unlockedWeaponsRaw])];
+    const migratedWeapon = migrateWeaponId(parsed.weapon);
+    const weapon: WeaponId = unlockedWeapons.includes(migratedWeapon) ? migratedWeapon : 'pulse';
+    const weaponSkin: WeaponSkinId = WEAPON_SKIN_ORDER.includes(parsed.weaponSkin as WeaponSkinId)
+      ? (parsed.weaponSkin as WeaponSkinId)
+      : 'black_steel';
     const avatar = AVATAR_ORDER.includes(parsed.avatar as AvatarId) ? (parsed.avatar as AvatarId) : 'male_vanguard';
     return {
       name: sanitizeName(parsed.name || 'Striker'),
       avatar,
       skin,
       weapon,
+      weaponSkin,
       coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : 250,
       lastDailyClaim: typeof parsed.lastDailyClaim === 'string' ? parsed.lastDailyClaim : null,
       unlockedSkins: Array.isArray(parsed.unlockedSkins) ? [...new Set([...SKIN_ORDER, ...(parsed.unlockedSkins as SkinId[])])] : [...SKIN_ORDER],
+      unlockedWeapons,
       xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? Math.max(0, Math.floor(parsed.xp)) : DEFAULT_PROFILE.xp,
       matchesPlayed: typeof parsed.matchesPlayed === 'number' && Number.isFinite(parsed.matchesPlayed) ? Math.max(0, Math.floor(parsed.matchesPlayed)) : 0,
       totalScore: typeof parsed.totalScore === 'number' && Number.isFinite(parsed.totalScore) ? Math.max(0, Math.floor(parsed.totalScore)) : 0,
@@ -104,6 +126,29 @@ export function loadProfile(): PlayerProfile {
   } catch {
     return { ...DEFAULT_PROFILE };
   }
+}
+
+export function unlockWeapon(
+  profile: PlayerProfile,
+  weaponId: WeaponId
+): { ok: boolean; profile: PlayerProfile; error?: string } {
+  if (profile.unlockedWeapons.includes(weaponId)) {
+    const next = { ...profile, weapon: weaponId };
+    saveProfile(next);
+    return { ok: true, profile: next };
+  }
+  const def = WEAPONS[weaponId];
+  if (profile.coins < def.unlockCost) {
+    return { ok: false, profile, error: `Requires ${def.unlockCost} CR.` };
+  }
+  const next: PlayerProfile = {
+    ...profile,
+    coins: profile.coins - def.unlockCost,
+    unlockedWeapons: [...profile.unlockedWeapons, weaponId],
+    weapon: weaponId,
+  };
+  saveProfile(next);
+  return { ok: true, profile: next };
 }
 
 export function saveProfile(profile: PlayerProfile): void {

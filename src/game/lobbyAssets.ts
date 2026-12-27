@@ -25,8 +25,10 @@ export const EXPECTED_GLB_PATHS = {
   } as Record<AvatarId, string>,
   weapons: {
     pulse: '/models/weapons/sr07_arc_rifle.glb',
-    rapid: '/models/weapons/vx9_vector_smg.glb',
-    precision: '/models/weapons/lr4_rail_dmr.glb',
+    desert_eagle: '/models/weapons/desert_eagle_50.glb',
+    woodpecker: '/models/weapons/woodpecker_mk2.glb',
+    ump: '/models/weapons/ump45_tactical.glb',
+    m40: '/models/weapons/m40a5_sniper.glb',
   } as Record<WeaponId, string>,
 };
 
@@ -63,6 +65,7 @@ export interface LobbyAssetReport {
   expectedCharacterPath: string;
   expectedWeaponPath: string;
   expectedEnvironmentPath: string;
+  weaponProgressPct?: number;
 }
 
 export function hasConfiguredAvatarGlb(avatarId: AvatarId): boolean {

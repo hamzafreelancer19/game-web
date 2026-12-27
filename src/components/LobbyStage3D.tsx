@@ -5,13 +5,15 @@ import {
   type LobbyAssetReport,
 } from '../game/lobbyAssets.ts';
 import { createLobbyScene, type LobbySceneController, type LobbyViewMode } from '../game/lobbyScene.ts';
-import type { AvatarId, SkinId, WeaponId } from '../types.ts';
+import type { AvatarId, SkinId, WeaponId, WeaponSkinId } from '../types.ts';
 
 interface LobbyStage3DProps {
   viewMode: LobbyViewMode;
   avatar: AvatarId;
   skin: SkinId;
   weapon: WeaponId;
+  weaponSkin: WeaponSkinId;
+  inspectTrigger?: number;
   reducedMotion: boolean;
   onAssetStatus?: (report: LobbyAssetReport) => void;
 }
@@ -28,6 +30,8 @@ export function LobbyStage3D({
   avatar,
   skin,
   weapon,
+  weaponSkin,
+  inspectTrigger = 0,
   reducedMotion,
   onAssetStatus,
 }: LobbyStage3DProps) {
@@ -45,6 +49,7 @@ export function LobbyStage3D({
   const [hasLiveAvatarGlb, setHasLiveAvatarGlb] = useState(false);
   const [hasLiveEnvGlb, setHasLiveEnvGlb] = useState(false);
   const [isLoadingAsset, setIsLoadingAsset] = useState(false);
+  const [loadingPct, setLoadingPct] = useState<number | undefined>(undefined);
   const parallaxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -62,7 +67,7 @@ export function LobbyStage3D({
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
-    const ctrl = createLobbyScene(mount, viewMode, avatar, skin, weapon, reducedMotion, (report) => {
+    const ctrl = createLobbyScene(mount, viewMode, avatar, skin, weapon, weaponSkin, reducedMotion, (report) => {
       setHasLiveAvatarGlb(report.characterState === 'loaded_glb');
       setHasLiveEnvGlb(report.environmentState === 'loaded_glb');
       setIsLoadingAsset(
@@ -70,6 +75,7 @@ export function LobbyStage3D({
           report.weaponState === 'loading' ||
           report.environmentState === 'loading'
       );
+      setLoadingPct(report.weaponProgressPct);
       onAssetStatus?.(report);
     });
     ctrlRef.current = ctrl;
@@ -82,8 +88,14 @@ export function LobbyStage3D({
   }, []);
 
   useEffect(() => {
-    ctrlRef.current?.setState(viewMode, avatar, skin, weapon, reducedMotion);
-  }, [viewMode, avatar, skin, weapon, reducedMotion]);
+    ctrlRef.current?.setState(viewMode, avatar, skin, weapon, weaponSkin, reducedMotion);
+  }, [viewMode, avatar, skin, weapon, weaponSkin, reducedMotion]);
+
+  useEffect(() => {
+    if (inspectTrigger > 0) {
+      ctrlRef.current?.triggerInspect();
+    }
+  }, [inspectTrigger]);
 
   const media = OPERATOR_MEDIA[avatar];
   const heroBgSrc =
@@ -188,7 +200,7 @@ export function LobbyStage3D({
       {/* Subtle GLB loading indicator */}
       {isLoadingAsset && (
         <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 px-3 py-1 rounded-sm bg-[#090a0d]/88 border border-white/15 text-[10px] font-mono-num text-orange-300 tracking-wider uppercase">
-          Loading 3D Asset…
+          Loading 3D Asset{typeof loadingPct === 'number' ? ` · ${loadingPct}%` : '…'}
         </div>
       )}
     </div>

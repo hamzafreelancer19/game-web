@@ -12,8 +12,10 @@ export const ARENA_BOUND = 24;
 
 export const WEAPONS = {
   pulse: { damage: 25, fireRateMs: 260, range: 85, scorePerHit: 25 },
-  rapid: { damage: 14, fireRateMs: 125, range: 70, scorePerHit: 15 },
-  precision: { damage: 45, fireRateMs: 620, range: 110, scorePerHit: 45 },
+  desert_eagle: { damage: 38, fireRateMs: 340, range: 70, scorePerHit: 35 },
+  woodpecker: { damage: 44, fireRateMs: 380, range: 105, scorePerHit: 45 },
+  ump: { damage: 18, fireRateMs: 120, range: 72, scorePerHit: 20 },
+  m40: { damage: 75, fireRateMs: 1150, range: 130, scorePerHit: 65 },
 };
 
 function clampFinite(val, min, max, fallback) {

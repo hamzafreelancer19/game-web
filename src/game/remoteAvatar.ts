@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { AVATARS, SKINS } from '../config.ts';
-import type { AvatarId, SkinId, Vec3, WeaponId } from '../types.ts';
+import { AVATARS, SKINS, WEAPON_SKINS } from '../config.ts';
+import type { AvatarId, SkinId, Vec3, WeaponId, WeaponSkinId } from '../types.ts';
 import { createNameplateTexture, drawNameplate } from './materials.ts';
 import { loadAvatarGlbAsset, type AvatarAnimState, type LoadedAvatarGlb } from './avatarLoader.ts';
 
@@ -12,6 +12,7 @@ export interface RemoteAvatarHandle {
   name: string;
   skin: SkinId;
   weapon: WeaponId;
+  weaponSkin: WeaponSkinId;
   health: number;
   maxHealth: number;
   alive: boolean;
@@ -23,7 +24,8 @@ export interface RemoteAvatarHandle {
     health: number,
     maxHealth: number,
     alive: boolean,
-    connected: boolean
+    connected: boolean,
+    weaponSkin?: WeaponSkinId
   ) => void;
   resetSpawn: (pos: Vec3, yaw: number, health: number) => void;
   triggerFire: () => void;
@@ -163,6 +165,7 @@ export function createRemoteAvatar(options: {
   avatarId: AvatarId;
   skin: SkinId;
   weapon: WeaponId;
+  weaponSkin?: WeaponSkinId;
   initialPos: Vec3;
   initialYaw: number;
   health: number;
@@ -177,12 +180,15 @@ export function createRemoteAvatar(options: {
   let skinId: SkinId = SKINS[options.skin] ? options.skin : 'cobalt';
   let currentName = options.name;
   let currentWeapon: WeaponId = options.weapon;
+  let currentWeaponSkin: WeaponSkinId =
+    options.weaponSkin && WEAPON_SKINS[options.weaponSkin] ? options.weaponSkin : 'black_steel';
   let currentHealth = options.health;
   let currentMaxHealth = Math.max(1, options.maxHealth);
   let currentAlive = options.alive;
   let currentConnected = options.connected;
 
   const skin = SKINS[skinId];
+  const initialWSkin = WEAPON_SKINS[currentWeaponSkin];
   const fabric = getSharedFabricMaps();
 
   const root = new THREE.Group();
@@ -276,9 +282,16 @@ export function createRemoteAvatar(options: {
   );
   const gunMetalMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x20242c,
-      roughness: 0.38,
-      metalness: 0.82,
+      color: initialWSkin.metalHex,
+      roughness: initialWSkin.roughness,
+      metalness: initialWSkin.metalness,
+    })
+  );
+  const gunAccentMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: initialWSkin.accentHex,
+      roughness: 0.34,
+      metalness: 0.65,
     })
   );
   const muzzleFlashMat = trackMat(
@@ -312,6 +325,7 @@ export function createRemoteAvatar(options: {
     irisMat,
     scleraMat,
     gunMetalMat,
+    gunAccentMat,
   ];
   const setAvatarOpacity = (alpha: number) => {
     const a = Math.max(0, Math.min(1, alpha));
@@ -621,21 +635,21 @@ export function createRemoteAvatar(options: {
   leftArm.shoulder.rotation.set(1.12, -0.52, 0.22);
   leftArm.elbow.rotation.set(0.55, 0, 0);
 
-  // Compact proportional dark tactical carbine anchored to right hand
+  // Proportional 3rd-person weapon rig supporting all 5 weapon classes & 7 finishes
   const gunPivot = new THREE.Group();
   gunPivot.position.set(0.02, -0.28, -0.05);
   gunPivot.rotation.set(-1.46, 0.04, 0);
   rightArm.elbow.add(gunPivot);
 
-  const receiver = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.052, 0.082, 0.36)), gunMetalMat);
+  const receiver = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.078, 0.34)), gunMetalMat);
   receiver.position.set(0, 0.015, -0.12);
   gunPivot.add(receiver);
 
-  const handguard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.048, 0.058, 0.28)), vestMat);
+  const handguard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.046, 0.056, 0.28)), gunAccentMat);
   handguard.position.set(0, 0.022, -0.34);
   gunPivot.add(handguard);
 
-  const barrel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.011, 0.012, 0.2, 8)), gunMetalMat);
+  const barrel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.011, 0.012, 0.26, 8)), gunMetalMat);
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(0, 0.026, -0.52);
   gunPivot.add(barrel);
@@ -645,9 +659,18 @@ export function createRemoteAvatar(options: {
   mag.position.set(0, -0.075, -0.19);
   gunPivot.add(mag);
 
-  const stock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.042, 0.075, 0.18)), darkBaseMat);
+  const stock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.042, 0.075, 0.2)), darkBaseMat);
   stock.position.set(0, 0.005, 0.14);
   gunPivot.add(stock);
+
+  const scopeTube = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.022, 0.22, 10)), darkBaseMat);
+  scopeTube.rotation.x = Math.PI / 2;
+  scopeTube.position.set(0, 0.082, -0.12);
+  gunPivot.add(scopeTube);
+
+  const foregrip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.026, 0.08, 0.034)), darkBaseMat);
+  foregrip.position.set(0, -0.042, -0.3);
+  gunPivot.add(foregrip);
 
   const muzzlePoint = new THREE.Object3D();
   muzzlePoint.position.set(0, 0.026, -0.63);
@@ -657,6 +680,96 @@ export function createRemoteAvatar(options: {
   muzzleFlash.position.copy(muzzlePoint.position);
   muzzleFlash.scale.set(0.85, 0.85, 1.5);
   gunPivot.add(muzzleFlash);
+
+  const applyWeaponAppearance = (wId: WeaponId, wsId: WeaponSkinId) => {
+    const ws = WEAPON_SKINS[wsId] || WEAPON_SKINS.black_steel;
+    gunMetalMat.color.setHex(ws.metalHex);
+    gunMetalMat.metalness = ws.metalness;
+    gunMetalMat.roughness = ws.roughness;
+    gunAccentMat.color.setHex(ws.accentHex);
+
+    if (wId === 'desert_eagle') {
+      receiver.scale.set(0.76, 0.72, 0.65);
+      receiver.position.set(0, 0.032, -0.1);
+      handguard.visible = false;
+      barrel.scale.set(1.15, 0.42, 1.15);
+      barrel.position.set(0, 0.034, -0.22);
+      mag.visible = false;
+      stock.visible = false;
+      scopeTube.visible = false;
+      foregrip.visible = false;
+      muzzlePoint.position.set(0, 0.034, -0.28);
+    } else if (wId === 'ump') {
+      receiver.scale.set(1.06, 1.05, 0.82);
+      receiver.position.set(0, 0.018, -0.11);
+      handguard.visible = true;
+      handguard.scale.set(1.04, 1.02, 0.75);
+      handguard.position.set(0, 0.02, -0.27);
+      barrel.scale.set(1.0, 0.45, 1.0);
+      barrel.position.set(0, 0.022, -0.4);
+      mag.visible = true;
+      mag.scale.set(0.95, 1.35, 0.72);
+      mag.position.set(0, -0.095, -0.2);
+      stock.visible = true;
+      stock.scale.set(0.85, 0.82, 0.9);
+      scopeTube.visible = false;
+      foregrip.visible = true;
+      muzzlePoint.position.set(0, 0.022, -0.47);
+    } else if (wId === 'woodpecker') {
+      receiver.scale.set(1.0, 0.98, 1.12);
+      receiver.position.set(0, 0.015, -0.12);
+      handguard.visible = true;
+      handguard.scale.set(0.96, 0.94, 1.25);
+      handguard.position.set(0, 0.022, -0.38);
+      barrel.scale.set(0.95, 1.25, 0.95);
+      barrel.position.set(0, 0.026, -0.62);
+      mag.visible = true;
+      mag.scale.set(0.95, 0.92, 1.15);
+      mag.position.set(0, -0.068, -0.19);
+      stock.visible = true;
+      stock.scale.set(1.0, 1.08, 1.22);
+      scopeTube.visible = true;
+      scopeTube.scale.set(0.82, 0.72, 0.82);
+      foregrip.visible = false;
+      muzzlePoint.position.set(0, 0.026, -0.78);
+    } else if (wId === 'm40') {
+      receiver.scale.set(0.95, 0.92, 1.18);
+      receiver.position.set(0, 0.014, -0.13);
+      handguard.visible = true;
+      handguard.scale.set(0.9, 0.82, 1.12);
+      handguard.position.set(0, 0.014, -0.38);
+      barrel.scale.set(1.05, 1.55, 1.05);
+      barrel.position.set(0, 0.028, -0.66);
+      mag.visible = true;
+      mag.scale.set(0.95, 0.65, 1.25);
+      mag.position.set(0, -0.052, -0.18);
+      stock.visible = true;
+      stock.scale.set(1.04, 1.12, 1.32);
+      scopeTube.visible = true;
+      scopeTube.scale.set(1.15, 1.25, 1.15);
+      foregrip.visible = false;
+      muzzlePoint.position.set(0, 0.028, -0.84);
+    } else {
+      // pulse (SR-07 Arc Rifle)
+      receiver.scale.set(1, 1, 1);
+      receiver.position.set(0, 0.015, -0.12);
+      handguard.visible = true;
+      handguard.scale.set(1, 1, 1);
+      handguard.position.set(0, 0.022, -0.34);
+      barrel.scale.set(1, 1, 1);
+      barrel.position.set(0, 0.026, -0.52);
+      mag.visible = true;
+      mag.scale.set(1, 1, 1);
+      mag.position.set(0, -0.075, -0.19);
+      stock.visible = true;
+      stock.scale.set(1, 1, 1);
+      scopeTube.visible = false;
+      foregrip.visible = true;
+      muzzlePoint.position.set(0, 0.026, -0.63);
+    }
+    muzzleFlash.position.copy(muzzlePoint.position);
+  };
+  applyWeaponAppearance(currentWeapon, currentWeaponSkin);
 
   // Brief hit-flash torso aura
   const hitRim = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.24, 0.92, 6, 12)), hitRimMat);
@@ -744,6 +857,7 @@ export function createRemoteAvatar(options: {
     name: currentName,
     skin: skinId,
     weapon: currentWeapon,
+    weaponSkin: currentWeaponSkin,
     health: currentHealth,
     maxHealth: currentMaxHealth,
     alive: currentAlive,
@@ -757,8 +871,11 @@ export function createRemoteAvatar(options: {
       targetPos.set(pos.x, pos.y - 1.25, pos.z);
       targetYaw = yaw;
       targetPitch = Math.max(-0.95, Math.min(0.95, pitch));
-      currentWeapon = weapon;
-      handle.weapon = weapon;
+      if (weapon !== currentWeapon) {
+        currentWeapon = weapon;
+        handle.weapon = weapon;
+        applyWeaponAppearance(weapon, currentWeaponSkin);
+      }
       lastPacketAt = performance.now();
       if (staleFlag) {
         staleFlag = false;
@@ -766,7 +883,7 @@ export function createRemoteAvatar(options: {
       }
     },
 
-    setMeta(name, nextSkin, health, maxHealth, alive, connected) {
+    setMeta(name, nextSkin, health, maxHealth, alive, connected, nextWeaponSkin) {
       const wasAlive = currentAlive;
       currentName = name;
       currentHealth = health;
@@ -786,6 +903,12 @@ export function createRemoteAvatar(options: {
         jacketMat.color.setHex(nextPalette.primaryHex);
         vestMat.color.setHex(nextPalette.armorHex);
         trimMat.color.setHex(nextPalette.accentHex);
+      }
+
+      if (nextWeaponSkin && WEAPON_SKINS[nextWeaponSkin] && nextWeaponSkin !== currentWeaponSkin) {
+        currentWeaponSkin = nextWeaponSkin;
+        handle.weaponSkin = currentWeaponSkin;
+        applyWeaponAppearance(currentWeapon, currentWeaponSkin);
       }
 
       if (wasAlive && !alive) {

@@ -6,6 +6,7 @@ import {
   validateSkin,
   validateUsername,
   validateWeapon,
+  validateWeaponSkin,
 } from './rooms.js';
 import {
   MATCH_DURATION_SEC,
@@ -37,6 +38,7 @@ export function attachMultiplayer(io) {
           avatar: data.avatar,
           skin: data.skin,
           weapon: data.weapon,
+          weaponSkin: data.weaponSkin,
           matchDurationSec: MATCH_DURATION_SEC,
         });
         if (!res.ok) {
@@ -67,6 +69,7 @@ export function attachMultiplayer(io) {
           avatar: data.avatar,
           skin: data.skin,
           weapon: data.weapon,
+          weaponSkin: data.weaponSkin,
         });
         if (!res.ok) {
           if (typeof ack === 'function') ack({ ok: false, error: res.error });
@@ -128,6 +131,7 @@ export function attachMultiplayer(io) {
       if (data.avatar !== undefined) player.avatar = validateAvatar(data.avatar);
       if (data.skin !== undefined) player.skin = validateSkin(data.skin);
       if (data.weapon !== undefined) player.weapon = validateWeapon(data.weapon);
+      if (data.weaponSkin !== undefined) player.weaponSkin = validateWeaponSkin(data.weaponSkin);
       if (typeof data.ready === 'boolean') player.ready = data.ready;
       room.lastActivityAt = Date.now();
       io.to(room.code).emit('room:state', roomManager.serializeRoom(room));

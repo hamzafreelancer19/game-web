@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   Gift,
+  Lock,
   Play,
   RotateCcw,
   Shield,
@@ -11,7 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { SKIN_ORDER, SKINS, WEAPON_ORDER, WEAPONS } from '../config.ts';
+import { SKIN_ORDER, SKINS, WEAPON_ORDER, WEAPON_SKIN_ORDER, WEAPON_SKINS, WEAPONS } from '../config.ts';
 import type {
   AimMode,
   GraphicsQuality,
@@ -23,6 +24,7 @@ import type {
   SettingsState,
   SkinId,
   WeaponId,
+  WeaponSkinId,
 } from '../types.ts';
 import type { HandTracker } from '../tracking/handTracking.ts';
 import type { MotionSensorState } from '../tracking/motionAim.ts';
@@ -270,14 +272,14 @@ export function LobbyModal({
             </div>
           </div>
           <div>
-            <div className="text-xs text-slate-400 mb-2">Virtual Blaster</div>
-            <div className="flex gap-1.5">
+            <div className="text-xs text-slate-400 mb-2">Primary Weapon</div>
+            <div className="flex flex-wrap gap-1.5">
               {WEAPON_ORDER.map((w) => (
                 <button
                   key={w}
                   type="button"
                   onClick={() => onSelectWeapon(w)}
-                  className={`ms-btn flex-1 py-2 rounded-sm text-xs font-semibold border whitespace-nowrap ${
+                  className={`ms-btn flex-1 min-w-[68px] py-2 px-2 rounded-sm text-xs font-semibold border whitespace-nowrap ${
                     me?.weapon === w
                       ? 'bg-orange-500/20 border-orange-500 text-white'
                       : 'bg-white/[0.03] border-white/12 text-slate-400 hover:text-white'
@@ -1028,7 +1030,7 @@ export function HowToPlayModal({ onClose }: { onClose: () => void }) {
           <ul className="space-y-1 text-slate-300 list-disc pl-5">
             <li><strong>W A S D</strong> to move · <strong>Shift</strong> to sprint · <strong>R</strong> to reload</li>
             <li><strong>Mouse</strong> to aim (click canvas to lock cursor)</li>
-            <li><strong>Left Click</strong> to fire · <strong>Right Click</strong> for ADS · <strong>1 / 2 / 3</strong> or <strong>Q</strong> to switch · <strong>Esc</strong> to pause</li>
+            <li><strong>Left Click</strong> to fire · <strong>Right Click</strong> for ADS · <strong>1 – 5</strong> or <strong>Q</strong> to switch · <strong>I</strong> to inspect · <strong>Esc</strong> to pause</li>
           </ul>
         </div>
         <div>
@@ -1076,12 +1078,16 @@ export function ArmoryModal({
   profile,
   onSelectSkin,
   onSelectWeapon,
+  onSelectWeaponSkin,
+  onUnlockWeapon,
   onClaimDaily,
   onClose,
 }: {
   profile: PlayerProfile;
   onSelectSkin: (skin: SkinId) => void;
   onSelectWeapon: (weapon: WeaponId) => void;
+  onSelectWeaponSkin: (weaponSkin: WeaponSkinId) => void;
+  onUnlockWeapon: (weapon: WeaponId) => void;
   onClaimDaily: () => void;
   onClose: () => void;
 }) {
@@ -1092,7 +1098,7 @@ export function ArmoryModal({
       <div className="space-y-5">
         <div className="flex items-center justify-between p-3.5 rounded-lg bg-[#141c2c] border border-slate-700/70">
           <div>
-            <div className="text-xs text-slate-400">Cosmetic Credits (non-pay-to-win)</div>
+            <div className="text-xs text-slate-400">Armory Credits</div>
             <div className="font-display text-2xl font-bold text-orange-400 font-mono-num">
               {profile.coins} CR
             </div>
@@ -1140,27 +1146,73 @@ export function ArmoryModal({
         </div>
 
         <div>
-          <h3 className="text-xs font-semibold text-slate-400 mb-2">Default Virtual Blaster</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <h3 className="text-xs font-semibold text-slate-400 mb-2">Primary Weapons (5)</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {WEAPON_ORDER.map((w) => {
               const def = WEAPONS[w];
+              const unlocked = profile.unlockedWeapons.includes(w) || def.unlockCost === 0;
               const selected = profile.weapon === w;
               return (
                 <button
                   key={w}
                   type="button"
-                  onClick={() => onSelectWeapon(w)}
+                  onClick={() => (unlocked ? onSelectWeapon(w) : onUnlockWeapon(w))}
                   className={`ms-btn p-3 rounded-sm border text-left ${
+                    selected
+                      ? 'bg-orange-500/15 border-orange-500/75'
+                      : unlocked
+                        ? 'bg-white/[0.03] border-white/12 hover:border-white/25'
+                        : 'bg-white/[0.02] border-amber-500/30 hover:border-amber-400/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-white">{def.name}</div>
+                    {!unlocked ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-mono-num font-bold text-amber-300">
+                        <Lock className="w-3 h-3" />
+                        {def.unlockCost} CR
+                      </span>
+                    ) : (
+                      <span className={`text-[10px] font-semibold ${selected ? 'text-orange-400' : 'text-slate-400'}`}>
+                        {selected ? 'Equipped' : 'Equip'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">{def.category}</div>
+                  <div className="text-[11px] text-slate-400 mt-1 line-clamp-2">{def.description}</div>
+                  <div className="mt-2 text-[11px] font-mono-num text-orange-400">
+                    DMG {def.damage} · MAG {def.magSize} · {Math.round(60000 / def.fireRateMs)} RPM
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <h3 className="text-xs font-semibold text-slate-400 mb-2">Weapon Finish (PBR Skins · 7)</h3>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {WEAPON_SKIN_ORDER.map((ws) => {
+              const sdef = WEAPON_SKINS[ws];
+              const selected = profile.weaponSkin === ws;
+              return (
+                <button
+                  key={ws}
+                  type="button"
+                  onClick={() => onSelectWeaponSkin(ws)}
+                  className={`ms-btn p-2.5 rounded-sm border text-left ${
                     selected
                       ? 'bg-orange-500/15 border-orange-500/75'
                       : 'bg-white/[0.03] border-white/12 hover:border-white/25'
                   }`}
                 >
-                  <div className="text-xs font-bold text-white">{def.name}</div>
-                  <div className="text-[11px] text-slate-400 mt-1 line-clamp-2">{def.description}</div>
-                  <div className="mt-2 text-[11px] font-mono-num text-orange-400">
-                    DMG {def.damage} · MAG {def.magSize}
+                  <div className="flex gap-1 mb-1.5">
+                    <span className="w-4 h-4 rounded-xs border border-white/20" style={{ backgroundColor: sdef.swatchPrimary }} />
+                    <span className="w-4 h-4 rounded-xs border border-white/20" style={{ backgroundColor: sdef.swatchSecondary }} />
+                    <span className="w-2 h-4 rounded-xs" style={{ backgroundColor: sdef.accent }} />
                   </div>
+                  <div className="text-xs font-semibold text-white truncate">{sdef.name}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{sdef.finishLabel}</div>
                 </button>
               );
             })}

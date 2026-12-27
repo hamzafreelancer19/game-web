@@ -4,6 +4,8 @@ import {
   CameraOff,
   Compass,
   Crosshair,
+  Eye,
+  Lock,
   LogOut,
   Minus,
   Pause,
@@ -13,7 +15,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { WEAPON_ORDER, WEAPONS } from '../config.ts';
+import { WEAPON_ORDER, WEAPON_SKINS, WEAPONS } from '../config.ts';
 import type { ARCameraState } from '../ar/arCamera.ts';
 import type { MotionSensorState } from '../tracking/motionAim.ts';
 import type {
@@ -47,6 +49,7 @@ interface HUDProps {
   onResetAim: () => void;
   onSwitchAimMode: (mode: AimMode) => void;
   onTargetDistanceChange?: (meters: number) => void;
+  onInspectWeapon?: () => void;
 }
 
 function formatClock(totalSec: number): string {
@@ -158,6 +161,7 @@ export function HUD({
   onResetAim,
   onSwitchAimMode,
   onTargetDistanceChange,
+  onInspectWeapon,
 }: HUDProps) {
   const [distMenuOpen, setDistMenuOpen] = useState(false);
   const showMotionBar =
@@ -189,6 +193,7 @@ export function HUD({
   const hpPct = Math.max(0, Math.min(100, (hud.health / Math.max(1, hud.maxHealth)) * 100));
   const ammoPct = Math.max(0, Math.min(100, (hud.ammo / Math.max(1, hud.maxAmmo)) * 100));
   const activeWeapon = WEAPONS[hud.weapon];
+  const activeFinish = WEAPON_SKINS[hud.weaponSkin];
   const hitActive = hud.hitMarkerTimer > 0;
   const baseGap = hud.adsActive ? 5 : 9;
   const spreadPx = Math.round(hud.crosshairSpread * (hud.adsActive ? 7 : 14));
@@ -385,8 +390,9 @@ export function HUD({
               aria-label="Ammunition"
             >
               <div className="flex items-baseline justify-between gap-1.5 leading-none">
-                <span className="text-[9px] text-slate-400 font-medium hidden sm:inline">
+                <span className="text-[9px] text-slate-400 font-medium hidden sm:inline truncate max-w-[92px]">
                   {activeWeapon.shortName}
+                  {activeFinish ? ` · ${activeFinish.name}` : ''}
                 </span>
                 <span className="font-mono-num font-bold text-xs sm:text-sm ml-auto">
                   {hud.reloading ? (
@@ -624,30 +630,53 @@ export function HUD({
             className="pointer-events-auto ms-btn ms-glass hover:border-white/30 text-[10px] sm:text-[11px] text-slate-200 rounded-sm px-2.5 py-1 whitespace-nowrap"
           >
             {hud.pointerLocked
-              ? 'LMB Fire · RMB ADS · R Reload · Q Switch · Esc Pause'
-              : 'Click to aim · LMB Fire · RMB ADS · R Reload'}
+              ? 'LMB Fire · RMB ADS · R Reload · 1–5 Weapons · I Inspect · Esc Pause'
+              : 'Click to aim · LMB Fire · RMB ADS · 1–5 Weapons · I Inspect'}
           </button>
 
-          <div className="pointer-events-auto ms-glass rounded-sm px-2 py-1 flex items-center gap-1">
-            {WEAPON_ORDER.map((wId, idx) => {
-              const w = WEAPONS[wId];
-              const isActive = hud.weapon === wId;
-              return (
-                <button
-                  key={wId}
-                  type="button"
-                  onClick={() => onSelectWeapon(wId)}
-                  className={`ms-btn px-2 py-1 rounded-sm text-[10px] font-semibold whitespace-nowrap ${
-                    isActive
-                      ? 'bg-orange-500/24 text-white border border-orange-400/80'
-                      : 'text-slate-400 hover:text-white border border-transparent'
-                  }`}
-                >
-                  <span className="font-mono-num text-[9px] mr-1 opacity-70">{idx + 1}</span>
-                  {w.shortName}
-                </button>
-              );
-            })}
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            {onInspectWeapon && (
+              <button
+                type="button"
+                onClick={onInspectWeapon}
+                className={`ms-btn ms-glass px-2 py-1 rounded-sm text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap ${
+                  hud.inspecting
+                    ? 'border-orange-400/80 text-orange-300'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+                title="Inspect weapon (I)"
+              >
+                <Eye className="w-3 h-3" />
+                <span>I Inspect</span>
+              </button>
+            )}
+            <div className="ms-glass rounded-sm px-2 py-1 flex items-center gap-1">
+              {WEAPON_ORDER.map((wId, idx) => {
+                const w = WEAPONS[wId];
+                const unlocked = !hud.unlockedWeapons || hud.unlockedWeapons.includes(wId);
+                const isActive = hud.weapon === wId;
+                return (
+                  <button
+                    key={wId}
+                    type="button"
+                    disabled={!unlocked}
+                    onClick={() => unlocked && onSelectWeapon(wId)}
+                    title={unlocked ? w.name : `${w.name} (Unlock in Armory)`}
+                    className={`ms-btn px-2 py-1 rounded-sm text-[10px] font-semibold whitespace-nowrap inline-flex items-center gap-1 ${
+                      isActive
+                        ? 'bg-orange-500/24 text-white border border-orange-400/80'
+                        : unlocked
+                          ? 'text-slate-400 hover:text-white border border-transparent'
+                          : 'text-slate-600 border border-transparent cursor-not-allowed'
+                    }`}
+                  >
+                    <span className="font-mono-num text-[9px] opacity-70">{idx + 1}</span>
+                    {w.shortName}
+                    {!unlocked && <Lock className="w-2.5 h-2.5 opacity-80" />}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

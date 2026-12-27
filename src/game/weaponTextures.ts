@@ -1,5 +1,15 @@
 import * as THREE from 'three';
-import type { GraphicsQuality } from '../types.ts';
+import { WEAPON_SKINS } from '../config.ts';
+import type { GraphicsQuality, WeaponSkinId } from '../types.ts';
+
+export interface WeaponSkinTextureBundle {
+  skinId: WeaponSkinId;
+  albedo: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
+  metalness: THREE.CanvasTexture;
+  normal: THREE.CanvasTexture;
+  dispose: () => void;
+}
 
 export interface WeaponTextureSet {
   metalColor: THREE.CanvasTexture;
@@ -20,6 +30,7 @@ export interface WeaponTextureSet {
   watchDialTex: THREE.CanvasTexture;
   reticleTex: THREE.CanvasTexture;
   flashTex: THREE.CanvasTexture;
+  getSkinBundle: (skinId: WeaponSkinId) => WeaponSkinTextureBundle;
   dispose: () => void;
 }
 
@@ -675,6 +686,287 @@ export function createWeaponTextures(
   const flashTex = new THREE.CanvasTexture(flC);
   flashTex.colorSpace = THREE.SRGBColorSpace;
 
+  // -------------------------------------------------------------------------
+  // 9. Seven Custom PBR Weapon Skin Bundles (Cached & Cleanly Disposed)
+  // -------------------------------------------------------------------------
+  const skinCache = new Map<WeaponSkinId, WeaponSkinTextureBundle>();
+  const skinSize = quality === 'LOW' ? 256 : 512;
+  const sScale = skinSize / 512;
+
+  const buildSkinBundle = (skinId: WeaponSkinId): WeaponSkinTextureBundle => {
+    const def = WEAPON_SKINS[skinId];
+    const sRand = mulberry32(9100 + skinId.split('').reduce((acc, c) => acc * 31 + c.charCodeAt(0), 7));
+    const { canvas: aC, ctx: ac } = makeCanvas(skinSize, skinSize);
+    const { canvas: rC, ctx: rc } = makeCanvas(skinSize, skinSize);
+    const { canvas: mC, ctx: mctx } = makeCanvas(skinSize, skinSize);
+    const { canvas: hC, ctx: hc } = makeCanvas(skinSize, skinSize);
+
+    // Defaults derived from WeaponSkinDef physical constants
+    const baseRough = Math.round(Math.max(20, Math.min(240, def.roughness * 255)));
+    const baseMetal = Math.round(Math.max(20, Math.min(250, def.metalness * 255)));
+    rc.fillStyle = `rgb(${baseRough},${baseRough},${baseRough})`;
+    rc.fillRect(0, 0, skinSize, skinSize);
+    mctx.fillStyle = `rgb(${baseMetal},${baseMetal},${baseMetal})`;
+    mctx.fillRect(0, 0, skinSize, skinSize);
+    hc.fillStyle = '#808080';
+    hc.fillRect(0, 0, skinSize, skinSize);
+
+    if (skinId === 'black_steel') {
+      ac.fillStyle = '#242a33';
+      ac.fillRect(0, 0, skinSize, skinSize);
+      for (let y = 0; y < skinSize; y++) {
+        const d = (sRand() - 0.5) * 14 + Math.sin((y / sScale) * 0.25) * 3;
+        const v = Math.round(37 + d * 0.5);
+        ac.fillStyle = `rgb(${v},${v + 4},${v + 10})`;
+        ac.fillRect(0, y, skinSize, 1);
+        const h = Math.round(128 + (sRand() - 0.5) * 24);
+        hc.fillStyle = `rgb(${h},${h},${h})`;
+        hc.fillRect(0, y, skinSize, 1);
+      }
+      for (let i = 0; i < Math.round(90 * sScale); i++) {
+        const sx = sRand() * skinSize;
+        const sy = sRand() * skinSize;
+        const len = (10 + sRand() * 44) * sScale;
+        ac.strokeStyle = 'rgba(182, 198, 218, 0.20)';
+        ac.lineWidth = Math.max(0.8, sScale);
+        ac.beginPath();
+        ac.moveTo(sx, sy);
+        ac.lineTo(sx + len, sy + (sRand() - 0.5) * 4 * sScale);
+        ac.stroke();
+        rc.strokeStyle = 'rgb(42,42,42)';
+        rc.beginPath();
+        rc.moveTo(sx, sy);
+        rc.lineTo(sx + len, sy);
+        rc.stroke();
+      }
+    } else if (skinId === 'gold_elite') {
+      const grad = ac.createLinearGradient(0, 0, skinSize, skinSize);
+      grad.addColorStop(0, '#c89428');
+      grad.addColorStop(0.5, '#e8bc4c');
+      grad.addColorStop(1, '#b6801c');
+      ac.fillStyle = grad;
+      ac.fillRect(0, 0, skinSize, skinSize);
+
+      for (let y = 0; y < skinSize; y++) {
+        const grain = (sRand() - 0.5) * 16 + Math.sin((y / sScale) * 0.4) * 5;
+        ac.fillStyle = grain > 0 ? `rgba(255,244,194,${(grain * 0.008).toFixed(3)})` : `rgba(88,52,8,${(-grain * 0.01).toFixed(3)})`;
+        ac.fillRect(0, y, skinSize, 1);
+        const h = Math.round(128 + grain * 1.4);
+        hc.fillStyle = `rgb(${h},${h},${h})`;
+        hc.fillRect(0, y, skinSize, 1);
+      }
+
+      // Precision recessed black inlay pinstripes & bevels
+      for (const frac of [0.18, 0.82]) {
+        const py = Math.round(skinSize * frac);
+        ac.fillStyle = '#181a1f';
+        ac.fillRect(0, py, skinSize, Math.round(8 * sScale));
+        mctx.fillStyle = 'rgb(70,70,70)';
+        mctx.fillRect(0, py, skinSize, Math.round(8 * sScale));
+        rc.fillStyle = 'rgb(145,145,145)';
+        rc.fillRect(0, py, skinSize, Math.round(8 * sScale));
+        hc.fillStyle = '#242424';
+        hc.fillRect(0, py, skinSize, Math.round(8 * sScale));
+      }
+      ac.fillStyle = 'rgba(255,250,220,0.45)';
+      ac.font = `700 ${Math.round(13 * sScale)}px monospace`;
+      ac.fillText('AU-999  EDITION', Math.round(28 * sScale), Math.round(150 * sScale));
+    } else if (skinId === 'dragon') {
+      ac.fillStyle = '#191014';
+      ac.fillRect(0, 0, skinSize, skinSize);
+      // Bespoke layered overlapping dragon scale rows + flame gold filigree
+      const rStep = Math.round(30 * sScale);
+      const colStep = Math.round(36 * sScale);
+      for (let row = -1; row <= skinSize / rStep + 2; row++) {
+        const y = row * rStep;
+        const offsetX = row % 2 === 0 ? 0 : colStep * 0.5;
+        for (let col = -1; col <= skinSize / colStep + 2; col++) {
+          const x = col * colStep + offsetX;
+          const sg = ac.createRadialGradient(x, y - rStep * 0.25, 2 * sScale, x, y, colStep * 0.72);
+          sg.addColorStop(0, sRand() > 0.22 ? '#991b1b' : '#b45309');
+          sg.addColorStop(0.68, '#3b0c12');
+          sg.addColorStop(1, '#140b0f');
+          ac.fillStyle = sg;
+          ac.beginPath();
+          ac.arc(x, y, colStep * 0.62, 0, Math.PI * 2);
+          ac.fill();
+
+          ac.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+          ac.lineWidth = Math.max(1, 1.6 * sScale);
+          ac.beginPath();
+          ac.arc(x, y, colStep * 0.56, 0.15 * Math.PI, 0.85 * Math.PI);
+          ac.stroke();
+
+          // Emboss dragon scales into normal/roughness/metalness maps
+          const hg = hc.createRadialGradient(x, y - rStep * 0.2, 2, x, y, colStep * 0.64);
+          hg.addColorStop(0, '#ededed');
+          hg.addColorStop(0.75, '#7c7c7c');
+          hg.addColorStop(1, '#262626');
+          hc.fillStyle = hg;
+          hc.beginPath();
+          hc.arc(x, y, colStep * 0.58, 0, Math.PI * 2);
+          hc.fill();
+
+          rc.fillStyle = 'rgb(64,64,64)';
+          rc.beginPath();
+          rc.arc(x, y, colStep * 0.38, 0, Math.PI * 2);
+          rc.fill();
+
+          mctx.fillStyle = 'rgb(218,218,218)';
+          mctx.beginPath();
+          mctx.arc(x, y, colStep * 0.35, 0.1 * Math.PI, 0.9 * Math.PI);
+          mctx.fill();
+        }
+      }
+    } else if (skinId === 'desert_camo') {
+      ac.fillStyle = '#b99f77';
+      ac.fillRect(0, 0, skinSize, skinSize);
+      const colors = ['#9a7952', '#d2be98', '#685239', '#4a3c2d'];
+      for (let i = 0; i < 42; i++) {
+        ac.fillStyle = colors[i % colors.length];
+        const cx = sRand() * skinSize;
+        const cy = sRand() * skinSize;
+        const rx = (22 + sRand() * 64) * sScale;
+        const ry = (14 + sRand() * 44) * sScale;
+        const rot = sRand() * Math.PI;
+        ac.beginPath();
+        ac.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+        ac.fill();
+
+        // Matte Cerakote tactile micro-grain in height & roughness
+        rc.fillStyle = i % 2 === 0 ? 'rgb(168,168,168)' : 'rgb(192,192,192)';
+        rc.beginPath();
+        rc.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+        rc.fill();
+      }
+      for (let i = 0; i < Math.round(900 * sScale); i++) {
+        const px = sRand() * skinSize;
+        const py = sRand() * skinSize;
+        hc.fillStyle = sRand() > 0.5 ? '#9c9c9c' : '#646464';
+        hc.fillRect(px, py, 2 * sScale, 2 * sScale);
+      }
+    } else if (skinId === 'carbon_fiber') {
+      ac.fillStyle = '#15181e';
+      ac.fillRect(0, 0, skinSize, skinSize);
+      const cell = Math.max(6, Math.round(14 * sScale));
+      for (let y = 0; y < skinSize; y += cell) {
+        for (let x = 0; x < skinSize; x += cell) {
+          const diag = ((x + y) / cell) % 2 === 0;
+          const g = ac.createLinearGradient(x, y, x + cell, y + cell);
+          if (diag) {
+            g.addColorStop(0, '#14171d');
+            g.addColorStop(0.5, '#3b4351');
+            g.addColorStop(1, '#101217');
+          } else {
+            g.addColorStop(0, '#2c333f');
+            g.addColorStop(0.5, '#14171d');
+            g.addColorStop(1, '#343c49');
+          }
+          ac.fillStyle = g;
+          ac.fillRect(x, y, cell, cell);
+
+          const hg = hc.createLinearGradient(x, y, x + cell, y + cell);
+          hg.addColorStop(0, '#363636');
+          hg.addColorStop(0.5, diag ? '#f0f0f0' : '#a8a8a8');
+          hg.addColorStop(1, '#363636');
+          hc.fillStyle = hg;
+          hc.fillRect(x, y, cell, cell);
+
+          rc.fillStyle = diag ? 'rgb(48,48,48)' : 'rgb(74,74,74)';
+          rc.fillRect(x, y, cell, cell);
+        }
+      }
+    } else if (skinId === 'arctic') {
+      ac.fillStyle = '#e2e8f0';
+      ac.fillRect(0, 0, skinSize, skinSize);
+      const shards = ['#cbd5e1', '#94a3b8', '#f8fafc', '#475569'];
+      for (let i = 0; i < 38; i++) {
+        const x = sRand() * skinSize;
+        const y = sRand() * skinSize;
+        ac.fillStyle = shards[i % shards.length];
+        ac.beginPath();
+        ac.moveTo(x, y);
+        ac.lineTo(x + (sRand() - 0.5) * 150 * sScale, y + (sRand() - 0.5) * 120 * sScale);
+        ac.lineTo(x + (sRand() - 0.5) * 150 * sScale, y + (sRand() - 0.5) * 120 * sScale);
+        ac.closePath();
+        ac.fill();
+      }
+      // Sharp ice-blue winter striping
+      ac.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ac.lineWidth = Math.max(2, 4 * sScale);
+      ac.beginPath();
+      ac.moveTo(0, skinSize * 0.35);
+      ac.lineTo(skinSize, skinSize * 0.15);
+      ac.stroke();
+      rc.fillStyle = 'rgb(122,122,122)';
+      rc.fillRect(0, 0, skinSize, skinSize);
+    } else if (skinId === 'crimson') {
+      const grad = ac.createLinearGradient(0, 0, 0, skinSize);
+      grad.addColorStop(0, '#991b1b');
+      grad.addColorStop(0.5, '#dc2626');
+      grad.addColorStop(1, '#7f1d1d');
+      ac.fillStyle = grad;
+      ac.fillRect(0, 0, skinSize, skinSize);
+      for (let y = 0; y < skinSize; y++) {
+        const s = (sRand() - 0.5) * 18;
+        ac.fillStyle = s > 0 ? `rgba(255,215,215,${(s * 0.008).toFixed(3)})` : `rgba(25,5,8,${(-s * 0.014).toFixed(3)})`;
+        ac.fillRect(0, y, skinSize, 1);
+        const h = Math.round(128 + s * 1.3);
+        hc.fillStyle = `rgb(${h},${h},${h})`;
+        hc.fillRect(0, y, skinSize, 1);
+      }
+      // Racing charcoal anodized stripes
+      ac.fillStyle = '#18191e';
+      ac.fillRect(0, Math.round(skinSize * 0.44), skinSize, Math.round(28 * sScale));
+      ac.fillStyle = 'rgba(248, 113, 113, 0.5)';
+      ac.fillRect(0, Math.round(skinSize * 0.43), skinSize, Math.round(3 * sScale));
+      mctx.fillStyle = 'rgb(225,225,225)';
+      mctx.fillRect(0, 0, skinSize, skinSize);
+    }
+
+    const albedo = new THREE.CanvasTexture(aC);
+    albedo.wrapS = albedo.wrapT = THREE.RepeatWrapping;
+    albedo.repeat.set(3, 3);
+    albedo.colorSpace = THREE.SRGBColorSpace;
+    albedo.anisotropy = aniso;
+
+    const roughness = new THREE.CanvasTexture(rC);
+    roughness.wrapS = roughness.wrapT = THREE.RepeatWrapping;
+    roughness.repeat.set(3, 3);
+    roughness.colorSpace = THREE.NoColorSpace;
+    roughness.anisotropy = aniso;
+
+    const metalness = new THREE.CanvasTexture(mC);
+    metalness.wrapS = metalness.wrapT = THREE.RepeatWrapping;
+    metalness.repeat.set(3, 3);
+    metalness.colorSpace = THREE.NoColorSpace;
+    metalness.anisotropy = aniso;
+
+    const normal = createNormalMapFromHeightCanvas(hC, 2.1, aniso, 3, 3);
+
+    const bundle: WeaponSkinTextureBundle = {
+      skinId,
+      albedo,
+      roughness,
+      metalness,
+      normal,
+      dispose: () => {
+        albedo.dispose();
+        roughness.dispose();
+        metalness.dispose();
+        normal.dispose();
+      },
+    };
+    skinCache.set(skinId, bundle);
+    return bundle;
+  };
+
+  const getSkinBundle = (skinId: WeaponSkinId): WeaponSkinTextureBundle => {
+    const cached = skinCache.get(skinId);
+    if (cached) return cached;
+    return buildSkinBundle(skinId);
+  };
+
   return {
     metalColor,
     metalRoughness,
@@ -694,7 +986,10 @@ export function createWeaponTextures(
     watchDialTex,
     reticleTex,
     flashTex,
+    getSkinBundle,
     dispose: () => {
+      skinCache.forEach((bundle) => bundle.dispose());
+      skinCache.clear();
       metalColor.dispose();
       metalRoughness.dispose();
       metalMetalness.dispose();
@@ -716,3 +1011,4 @@ export function createWeaponTextures(
     },
   };
 }
+

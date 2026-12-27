@@ -8,6 +8,7 @@ import type {
   SkinId,
   Vec3,
   WeaponId,
+  WeaponSkinId,
 } from '../types.ts';
 
 export interface MultiplayerHandlers {
@@ -311,7 +312,8 @@ export class MultiplayerClient {
     name: string,
     skin: SkinId,
     weapon: WeaponId,
-    avatar: AvatarId = 'male_vanguard'
+    avatar: AvatarId = 'male_vanguard',
+    weaponSkin: WeaponSkinId = 'black_steel'
   ): Promise<{ ok: boolean; room?: RoomState; playerId?: string; error?: string }> {
     const ok = await this.connect();
     if (!ok || !this.socket) {
@@ -325,7 +327,7 @@ export class MultiplayerClient {
         .timeout(6000)
         .emit(
           'room:create',
-          { name, avatar, skin, weapon },
+          { name, avatar, skin, weapon, weaponSkin },
           (
             err: unknown,
             res: { ok: boolean; room?: RoomState; playerId?: string; reconnectToken?: string; error?: string }
@@ -352,7 +354,8 @@ export class MultiplayerClient {
     name: string,
     skin: SkinId,
     weapon: WeaponId,
-    avatar: AvatarId = 'male_vanguard'
+    avatar: AvatarId = 'male_vanguard',
+    weaponSkin: WeaponSkinId = 'black_steel'
   ): Promise<{ ok: boolean; room?: RoomState; playerId?: string; error?: string }> {
     const cleaned = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     if (cleaned.length !== 6) {
@@ -370,7 +373,7 @@ export class MultiplayerClient {
         .timeout(6000)
         .emit(
           'room:join',
-          { code: cleaned, name, avatar, skin, weapon },
+          { code: cleaned, name, avatar, skin, weapon, weaponSkin },
           (
             err: unknown,
             res: { ok: boolean; room?: RoomState; playerId?: string; reconnectToken?: string; error?: string }
@@ -400,7 +403,14 @@ export class MultiplayerClient {
     this.emitDebug('room:leave');
   }
 
-  public updateProfile(patch: { name?: string; avatar?: AvatarId; skin?: SkinId; weapon?: WeaponId; ready?: boolean }): void {
+  public updateProfile(patch: {
+    name?: string;
+    avatar?: AvatarId;
+    skin?: SkinId;
+    weapon?: WeaponId;
+    weaponSkin?: WeaponSkinId;
+    ready?: boolean;
+  }): void {
     if (!this.socket || !this.connected) return;
     this.socket.emit('player:profile', patch);
     this.emitDebug('player:profile');

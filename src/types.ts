@@ -1,4 +1,20 @@
-export type WeaponId = 'pulse' | 'rapid' | 'precision';
+export type WeaponId = 'pulse' | 'desert_eagle' | 'woodpecker' | 'ump' | 'm40';
+
+export type WeaponCategory =
+  | 'Assault Rifle'
+  | 'Heavy Pistol'
+  | 'Marksman Rifle'
+  | 'Submachine Gun'
+  | 'Bolt-Action Sniper';
+
+export type WeaponSkinId =
+  | 'black_steel'
+  | 'gold_elite'
+  | 'dragon'
+  | 'desert_camo'
+  | 'carbon_fiber'
+  | 'arctic'
+  | 'crimson';
 
 export type SkinId = 'cobalt' | 'amber' | 'crimson' | 'emerald';
 
@@ -34,16 +50,39 @@ export interface WeaponDef {
   id: WeaponId;
   name: string;
   shortName: string;
+  category: WeaponCategory;
+  unlockCost: number;
   damage: number;
   fireRateMs: number;
   magSize: number;
   reloadMs: number;
   projectileSpeed: number;
   spread: number;
+  adsFov: number;
   color: string;
   hex: number;
   range: number;
   scorePerHit: number;
+  isBoltAction?: boolean;
+  isAutomatic?: boolean;
+  description: string;
+}
+
+export interface WeaponSkinDef {
+  id: WeaponSkinId;
+  name: string;
+  finishLabel: string;
+  swatchPrimary: string;
+  swatchSecondary: string;
+  accent: string;
+  metalHex: number;
+  secondaryHex: number;
+  accentHex: number;
+  metalness: number;
+  roughness: number;
+  clearcoat: number;
+  clearcoatRoughness: number;
+  anisotropy: number;
   description: string;
 }
 
@@ -140,9 +179,11 @@ export interface PlayerProfile {
   avatar: AvatarId;
   skin: SkinId;
   weapon: WeaponId;
+  weaponSkin: WeaponSkinId;
   coins: number;
   lastDailyClaim: string | null;
   unlockedSkins: SkinId[];
+  unlockedWeapons: WeaponId[];
   xp: number;
   matchesPlayed: number;
   totalScore: number;
@@ -180,6 +221,7 @@ export interface RoomPlayer {
   avatar: AvatarId;
   skin: SkinId;
   weapon: WeaponId;
+  weaponSkin?: WeaponSkinId;
   role?: 'host' | 'guest';
   ready: boolean;
   isHost: boolean;
@@ -255,6 +297,9 @@ export interface HudSnapshot {
   reloading: boolean;
   reloadProgress: number;
   weapon: WeaponId;
+  weaponSkin: WeaponSkinId;
+  unlockedWeapons: WeaponId[];
+  inspecting: boolean;
   timeRemaining: number;
   connectedPlayers: number;
   shotsFired: number;

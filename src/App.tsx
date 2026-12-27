@@ -5,7 +5,7 @@ import {
   LogOut,
   RefreshCw,
 } from 'lucide-react';
-import { DEFAULT_HUD_LAYOUT, WEAPONS, sanitizeName } from './config.ts';
+import { DEFAULT_HUD_LAYOUT, DEFAULT_UNLOCKED_WEAPONS, WEAPONS, sanitizeName } from './config.ts';
 import { gameAudio } from './audio.ts';
 import { ARCameraManager, type ARCameraState } from './ar/arCamera.ts';
 import { GameEngine } from './game/engine.ts';
@@ -18,6 +18,7 @@ import {
   recordMatchProgress,
   saveProfile,
   saveSettings,
+  unlockWeapon,
 } from './services/storage.ts';
 import { InputController } from './tracking/controls.ts';
 import {
@@ -38,6 +39,7 @@ import type {
   SettingsState,
   SkinId,
   WeaponId,
+  WeaponSkinId,
 } from './types.ts';
 import { LoadingScreen } from './components/LoadingScreen.tsx';
 import { LobbyShell, type LobbyTab } from './components/LobbyShell.tsx';
@@ -72,6 +74,9 @@ const INITIAL_HUD: HudSnapshot = {
   reloading: false,
   reloadProgress: 0,
   weapon: 'pulse',
+  weaponSkin: 'black_steel',
+  unlockedWeapons: DEFAULT_UNLOCKED_WEAPONS,
+  inspecting: false,
   timeRemaining: 180,
   connectedPlayers: 1,
   shotsFired: 0,
@@ -231,7 +236,13 @@ export default function App() {
 
   useEffect(() => {
     saveProfile(profile);
-    engineRef.current?.setLocalProfile(profile.name, profile.skin, profile.weapon);
+    engineRef.current?.setLocalProfile(
+      profile.name,
+      profile.skin,
+      profile.weapon,
+      profile.weaponSkin,
+      profile.unlockedWeapons
+    );
   }, [profile]);
 
   // Suspend background AR WebGL rendering whenever the AAA Lobby Hangar is active
@@ -266,12 +277,17 @@ export default function App() {
         engineRef.current?.applyAimDelta(dx, dy);
       },
       onSelectWeapon: (w) => {
-        engineRef.current?.selectWeapon(w);
-        setProfile((p) => ({ ...p, weapon: w }));
+        if (engineRef.current?.selectWeapon(w)) {
+          setProfile((p) => ({ ...p, weapon: w }));
+        }
       },
       onCycleWeapon: () => {
         const next = engineRef.current?.cycleWeapon();
         if (next) setProfile((p) => ({ ...p, weapon: next }));
+      },
+      onInspect: () => {
+        gameAudio.unlock();
+        engineRef.current?.inspectWeapon();
       },
       onToggleAds: () => {
         engineRef.current?.toggleAds();
@@ -450,9 +466,17 @@ export default function App() {
       },
       initProfile.skin,
       initProfile.weapon,
-      initSettings.graphicsQuality
+      initSettings.graphicsQuality,
+      initProfile.weaponSkin,
+      initProfile.unlockedWeapons
     );
-    engine.setLocalProfile(initProfile.name, initProfile.skin, initProfile.weapon);
+    engine.setLocalProfile(
+      initProfile.name,
+      initProfile.skin,
+      initProfile.weapon,
+      initProfile.weaponSkin,
+      initProfile.unlockedWeapons
+    );
     engine.setTargetDistance(initSettings.targetDistance);
     engine.setWeaponFraming(
       initSettings.weaponOffsetX,
@@ -604,7 +628,13 @@ export default function App() {
     setMpError(null);
     const cleanName = sanitizeName(profile.name);
     setProfile((p) => ({ ...p, name: cleanName }));
-    const res = await mpRef.current?.createRoom(cleanName, profile.skin, profile.weapon, profile.avatar);
+    const res = await mpRef.current?.createRoom(
+      cleanName,
+      profile.skin,
+      profile.weapon,
+      profile.avatar,
+      profile.weaponSkin
+    );
     setMpBusy(false);
     if (res?.ok && res.room) {
       setRoom(res.room);
@@ -618,7 +648,7 @@ export default function App() {
       setMpError(msg);
       showToast(msg);
     }
-  }, [profile.name, profile.skin, profile.weapon, profile.avatar, showToast]);
+  }, [profile.name, profile.skin, profile.weapon, profile.avatar, profile.weaponSkin, showToast]);
 
   const handleJoinRoom = useCallback(
     async (code: string) => {
@@ -626,7 +656,14 @@ export default function App() {
       setMpBusy(true);
       setMpError(null);
       const cleanName = sanitizeName(profile.name);
-      const res = await mpRef.current?.joinRoom(code, cleanName, profile.skin, profile.weapon, profile.avatar);
+      const res = await mpRef.current?.joinRoom(
+        code,
+        cleanName,
+        profile.skin,
+        profile.weapon,
+        profile.avatar,
+        profile.weaponSkin
+      );
       setMpBusy(false);
       if (res?.ok && res.room) {
         setRoom(res.room);
@@ -640,7 +677,7 @@ export default function App() {
         setMpError(res?.error || 'Could not join room.');
       }
     },
-    [profile.name, profile.skin, profile.weapon, profile.avatar]
+    [profile.name, profile.skin, profile.weapon, profile.avatar, profile.weaponSkin]
   );
 
   useEffect(() => {
@@ -694,13 +731,48 @@ export default function App() {
     mpRef.current?.updateProfile({ skin });
   }, []);
 
-  const handleSelectWeapon = useCallback((weapon: WeaponId) => {
+  const handleSelectWeapon = useCallback(
+    (weapon: WeaponId) => {
+      const def = WEAPONS[weapon];
+      if (!profile.unlockedWeapons.includes(weapon) && def.unlockCost > 0) {
+        showToast(`${def.name} requires ${def.unlockCost} CR to unlock in Armory.`);
+        return;
+      }
+      gameAudio.unlock();
+      gameAudio.playClick();
+      setProfile((p) => ({ ...p, weapon }));
+      engineRef.current?.selectWeapon(weapon);
+      mpRef.current?.updateProfile({ weapon });
+    },
+    [profile.unlockedWeapons, showToast]
+  );
+
+  const handleSelectWeaponSkin = useCallback((weaponSkin: WeaponSkinId) => {
     gameAudio.unlock();
     gameAudio.playClick();
-    setProfile((p) => ({ ...p, weapon }));
-    engineRef.current?.selectWeapon(weapon);
-    mpRef.current?.updateProfile({ weapon });
+    setProfile((p) => ({ ...p, weaponSkin }));
+    engineRef.current?.setWeaponSkin(weaponSkin);
+    mpRef.current?.updateProfile({ weaponSkin });
   }, []);
+
+  const handleUnlockWeapon = useCallback(
+    (weapon: WeaponId) => {
+      gameAudio.unlock();
+      const res = unlockWeapon(profile, weapon);
+      if (!res.ok) {
+        showToast(res.error || 'Cannot unlock weapon yet.');
+        return;
+      }
+      const equipped: PlayerProfile = { ...res.profile, weapon };
+      setProfile(equipped);
+      engineRef.current?.setUnlockedWeapons(equipped.unlockedWeapons);
+      engineRef.current?.selectWeapon(weapon);
+      mpRef.current?.updateProfile({ weapon });
+      gameAudio.playResult(true);
+      showToast(`Unlocked & equipped ${WEAPONS[weapon].name}.`);
+    },
+    [profile, showToast]
+  );
 
   const handleToggleSound = useCallback(() => {
     gameAudio.unlock();
@@ -911,6 +983,8 @@ export default function App() {
           onSelectAvatar={handleSelectAvatar}
           onSelectSkin={handleSelectSkin}
           onSelectWeapon={handleSelectWeapon}
+          onSelectWeaponSkin={handleSelectWeaponSkin}
+          onUnlockWeapon={handleUnlockWeapon}
           onUpdateSettings={updateSettings}
           onToggleSound={handleToggleSound}
           onStartPractice={handleStartPractice}
@@ -1093,6 +1167,10 @@ export default function App() {
             onResetAim={handleResetAim}
             onSwitchAimMode={handleSwitchAimMode}
             onTargetDistanceChange={(d) => updateSettings({ targetDistance: d })}
+            onInspectWeapon={() => {
+              gameAudio.unlock();
+              engineRef.current?.inspectWeapon();
+            }}
           />
           {(settings.touchControls || editingHud) && (
             <VirtualControls
@@ -1236,6 +1314,8 @@ export default function App() {
           profile={profile}
           onSelectSkin={handleSelectSkin}
           onSelectWeapon={handleSelectWeapon}
+          onSelectWeaponSkin={handleSelectWeaponSkin}
+          onUnlockWeapon={handleUnlockWeapon}
           onClaimDaily={handleClaimDaily}
           onClose={() => setActiveModal(null)}
         />

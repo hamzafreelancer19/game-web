@@ -13,7 +13,16 @@ export const SHARED_SPAWNS = [
   { x: 0, y: 0, z: -6.0, yaw: Math.PI }, // Guest faces +Z toward host
 ];
 
-export const WEAPON_ORDER = ['pulse', 'rapid', 'precision'];
+export const WEAPON_ORDER = ['pulse', 'desert_eagle', 'woodpecker', 'ump', 'm40'];
+export const WEAPON_SKIN_ORDER = [
+  'black_steel',
+  'gold_elite',
+  'dragon',
+  'desert_camo',
+  'carbon_fiber',
+  'arctic',
+  'crimson',
+];
 export const SKIN_ORDER = ['cobalt', 'amber', 'crimson', 'emerald'];
 export const AVATAR_ORDER = ['male_vanguard', 'female_specter'];
 
@@ -43,7 +52,13 @@ export function validateUsername(raw) {
 }
 
 export function validateWeapon(w) {
+  if (w === 'rapid') return 'ump';
+  if (w === 'precision') return 'm40';
   return WEAPON_ORDER.includes(w) ? w : 'pulse';
+}
+
+export function validateWeaponSkin(ws) {
+  return WEAPON_SKIN_ORDER.includes(ws) ? ws : 'black_steel';
 }
 
 export function validateSkin(s) {
@@ -126,6 +141,7 @@ export function createRoomManager() {
         avatar: validateAvatar(p.avatar),
         skin: p.skin,
         weapon: p.weapon,
+        weaponSkin: validateWeaponSkin(p.weaponSkin),
         role: p.isHost ? 'host' : 'guest',
         ready: p.ready,
         isHost: p.isHost,
@@ -176,7 +192,7 @@ export function createRoomManager() {
     return { room, player };
   }
 
-  function createPlayerRecord({ socketId, name, avatar, skin, weapon, isHost, spawnIdx }) {
+  function createPlayerRecord({ socketId, name, avatar, skin, weapon, weaponSkin, isHost, spawnIdx }) {
     const sp = SHARED_SPAWNS[spawnIdx % SHARED_SPAWNS.length];
     const reconnectToken = crypto.randomBytes(16).toString('hex');
     return {
@@ -187,6 +203,7 @@ export function createRoomManager() {
       avatar: validateAvatar(avatar),
       skin: validateSkin(skin),
       weapon: validateWeapon(weapon),
+      weaponSkin: validateWeaponSkin(weaponSkin),
       ready: isHost,
       isHost,
       connected: true,
@@ -206,7 +223,7 @@ export function createRoomManager() {
     };
   }
 
-  function createRoom({ socket, name, avatar, skin, weapon, matchDurationSec }) {
+  function createRoom({ socket, name, avatar, skin, weapon, weaponSkin, matchDurationSec }) {
     const existing = findPlayerBySocket(socket.id);
     if (existing) removePlayerPermanently(null, existing.room, existing.player.id);
 
@@ -220,6 +237,7 @@ export function createRoomManager() {
       avatar,
       skin,
       weapon,
+      weaponSkin,
       isHost: true,
       spawnIdx: 0,
     });
@@ -247,7 +265,7 @@ export function createRoomManager() {
     return { ok: true, room, player, reconnectToken: player.reconnectToken };
   }
 
-  function joinRoom({ socket, code, name, avatar, skin, weapon }) {
+  function joinRoom({ socket, code, name, avatar, skin, weapon, weaponSkin }) {
     const rawCode = String(code || '')
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '')
@@ -286,6 +304,7 @@ export function createRoomManager() {
       avatar,
       skin,
       weapon,
+      weaponSkin,
       isHost: false,
       spawnIdx: room.players.length,
     });
