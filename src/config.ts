@@ -15,7 +15,7 @@ import type {
 
 export const MATCH_DURATION_SEC = 180; // 3 minutes
 export const RESPAWN_DELAY_SEC = 3.5;
-export const MAX_ROOM_PLAYERS = 2;
+export const MAX_ROOM_PLAYERS = 8;
 export const PLAYER_MAX_HEALTH = 100;
 export const ARENA_HALF_SIZE = 32; // playable X/Z in [-30, 30]
 export const PLAYER_RADIUS = 0.55;
