@@ -1,0 +1,32 @@
+{
+  "platforms": {
+    "yandex": {
+      "enabled": true
+    },
+    "vk": {
+      "enabled": false
+    },
+    "ok": {
+      "enabled": false
+    },
+    "telegram": {
+      "enabled": false
+    },
+    "crazy_games": {
+      "enabled": true
+    },
+    "poki": {
+      "enabled": true
+    },
+    "game_distribution": {
+      "enabled": true
+    }
+  },
+  "options": {
+    "scopes": [],
+    "localization": {
+      "defaultLanguage": "en",
+      "supportedLanguages": ["en", "ru"]
+    }
+  }
+}
